@@ -14,7 +14,9 @@
 - 🌓 **主题切换** - 亮色/暗色模式，跟随记忆
 - 📝 **Markdown 支持** - 详细内容用 Markdown 编写（先转义再渲染，杜绝 XSS）
 - ✍️ **表单直提交** - 填完即入库，无需跳转 GitHub
+- 🙈 **隐藏开关** - 表单里勾选「隐藏这条收藏」或在详情抽屉一键隐藏/取消隐藏；隐藏条目默认不返回也不显示，页面 URL 加上 `?hidden=1` 才会出现并带「已隐藏」标记
 - ✂️ **编辑 / 删除** - 详情抽屉里直接改；删除有两步确认
+- 🖼️ **网站图标** - 根目录 `favicon.svg`，同时用作顶栏品牌标识
 - 🤖 **链接自动填充** - 新增时粘贴链接自动抓取标题/描述/图标（仅字段全空时触发，绝不覆盖手填内容）；改链接后用 🔄 按钮手动刷新覆盖；图标支持 data URI emoji favicon、apple-touch-icon 择优，并逐个验证有效后才采用
 - 🔑 **密码保护写入** - 管理密码存 Cloudflare Secret，表单里没有密码框；点「新增 / 编辑」或顶栏 🔒 时按需弹出解锁框，验证一次存本机 localStorage
 - 🚀 **零依赖前端** - 无框架、无构建步骤
@@ -39,9 +41,9 @@ Cloudflare Pages
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
-| GET | `/api/favorites` | 无 | 列表，`created_at` 倒序。可选 `?limit=`（1–1000，默认 500） |
-| POST | `/api/favorites` | `x-fav-key` 请求头 = `FAV_PASSWORD` | 新增收藏。JSON body：`{title, url, icon?, description?, tags?, content?}` |
-| PUT | `/api/favorites/:id` | 密码 | 全量更新，body 同 POST，返回更新后的完整记录 |
+| GET | `/api/favorites` | 无 | 列表，`created_at` 倒序。可选 `?limit=`（1–1000，默认 500）；默认排除隐藏条目，`?hidden=1` 时一并返回 |
+| POST | `/api/favorites` | ohtoai SSO 管理 Cookie | 新增收藏。JSON body：`{title, url, icon?, description?, tags?, content?, hidden?}` |
+| PUT | `/api/favorites/:id` | ohtoai SSO 管理 Cookie | 全量更新，body 同 POST（`hidden` 省略视为 `false`），返回更新后的完整记录 |
 | DELETE | `/api/favorites/:id` | 密码 | 删除单条 |
 | GET | `/api/preview?url=` | 密码 | 抓取目标站点的标题/描述/图标，供表单自动填充。只读 `<head>` 附近字节、自动识别 gbk 等编码、拒绝内网地址、8 秒超时 |
 | GET | `/api/auth` | 密码 | 校验管理密码（前端「解锁管理」用），正确返回 200 |
@@ -58,7 +60,7 @@ Cloudflare Pages
 | 502/504 | 抓取目标站点失败/超时 |
 | 503 | 服务端未设置 `FAV_PASSWORD`（fail closed，不会静默放开写入） |
 
-服务端校验规则：`title` 必填 ≤120 字；`url` 必填、合法 http(s) URL ≤2048 字；`icon` 可选（emoji 或图片 URL）；`description` ≤300 字；`tags` 可选，数组或逗号分隔，≤20 个；`content` 可选 Markdown ≤20000 字。
+服务端校验规则：`title` 必填 ≤120 字；`url` 必填、合法 http(s) URL ≤2048 字；`icon` 可选（emoji 或图片 URL）；`description` ≤300 字；`tags` 可选，数组或逗号分隔，≤20 个；`content` 可选 Markdown ≤20000 字；`hidden` 可选布尔值（默认 `false`）。
 
 所有 SQL 均为参数化查询（`prepare().bind()`），用户输入永不拼进 SQL 文本。
 
@@ -73,6 +75,7 @@ Cloudflare Pages
   "description": "美食烹饪指南",
   "tags": ["美食", "料理", "生活"],
   "content": "# Markdown 详细内容…",
+  "hidden": false,
   "createdAt": "2026-11-06 12:00:00"
 }
 ```
@@ -87,6 +90,7 @@ Cloudflare Pages
 npm install                     # 安装 wrangler
 cp .dev.vars.example .dev.vars  # 本地管理密码（默认 dev）
 npm run db:init:local           # 建表（本地 D1）
+npm run db:migrate:local        # 增量迁移：hidden 字段（本地 D1）
 npm run seed:local              # 可选：导入历史数据
 npm run dev                     # http://localhost:8788
 ```
@@ -100,6 +104,7 @@ npm run dev                     # http://localhost:8788
 - `wrangler.toml`：Pages 项目名须与 `name` 一致，D1 绑定自动生效
 - `FAV_PASSWORD`：Cloudflare Secret，写入接口的密码
 - `migrations/0001_init.sql`：建表 SQL，也可在 D1 控制台直接粘贴执行
+- `migrations/0002_hidden.sql`：隐藏字段迁移，部署新版本前先执行 `npm run db:migrate:remote`
 
 
 ## ohtoai SSO 管理登录
@@ -131,12 +136,14 @@ npm run dev
 ```
 .
 ├── index.html               # 主页面（表单 + 列表容器）
-├── styles.css               # 样式（CSS 变量主题）
+├── favicon.svg              # 网站图标 / 品牌标识
+├── styles.css               # 样式（直角设计系统 + CSS 变量主题）
 ├── app.js                   # 前端逻辑（拉取/渲染/提交/XSS 转义）
 ├── functions/
 │   └── api/favorites.js     # Pages Functions：GET 列表 + POST 新增
 ├── migrations/
 │   ├── 0001_init.sql        # 建表 SQL
+│   ├── 0002_hidden.sql      # hidden 字段（隐藏开关）
 │   └── seed.sql             # 历史 data.js 数据（由生成器产出，勿手改）
 ├── scripts/
 │   └── generate-seed.mjs    # data.js → seed.sql 迁移工具

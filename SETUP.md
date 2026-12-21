@@ -23,11 +23,12 @@ npx wrangler d1 create fav
 ## 2. 建表 + 导入历史数据
 
 ```bash
-npm run db:init:remote   # 执行 migrations/0001_init.sql，创建 favorites 表
-npm run seed:remote      # 可选：把旧 data.js 里的 17 条收藏导进去（migrations/seed.sql）
+npm run db:init:remote     # 执行 migrations/0001_init.sql，创建 favorites 表
+npm run db:migrate:remote  # 执行 migrations/0002_hidden.sql，增加 hidden 字段
+npm run seed:remote        # 可选：把旧 data.js 里的 17 条收藏导进去（migrations/seed.sql）
 ```
 
-两条命令都可重复执行，不会插重（建表 `IF NOT EXISTS`，种子数据 `INSERT OR IGNORE` + url 唯一索引）。
+`db:init` 和 `seed` 都可重复执行，不会插重（建表 `IF NOT EXISTS`，种子数据 `INSERT OR IGNORE` + url 唯一索引）；`db:migrate:remote` 只需执行一次（已存在的库升级时也要跑这一步，否则隐藏开关写入会提示数据库尚未迁移）。
 
 > 不想用命令行也可以：Cloudflare Dashboard → Storage & Databases → D1 → `fav` → Console，把 `migrations/0001_init.sql` 的内容整段粘贴执行；`seed.sql` 同理。
 
@@ -114,7 +115,8 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST https://fav.ohtoai.top/api/favo
 ## 日常使用
 
 - **新增**：网站右上角「＋ 新增收藏」→ 粘贴链接后自动抓取标题/描述/图标（仅字段全空时自动；改链接后点「🔄 抓取站点信息」手动刷新覆盖）→ 提交，即时生效
-- **编辑 / 删除**：点开任意卡片的详情抽屉 → 「✎ 编辑」或「🗑 删除」（删除需两步确认）
+- **编辑 / 删除**：点开任意卡片的详情抽屉 → 「编辑」或「删除」（删除需两步确认）
+- **隐藏**：新增/编辑表单里勾选「隐藏这条收藏」，或在详情抽屉点「隐藏 / 取消隐藏」；隐藏条目默认不显示，页面 URL 加上 `?hidden=1` 时才出现
 - **密码**：表单里没有密码框；点「＋ 新增收藏」「✎ 编辑」或顶栏 🔒 时，没解锁会自动弹出解锁框，验证一次后保存在浏览器 localStorage；换设备/换浏览器需重新解锁；后台改密码后浏览器存着旧值会 403 并自动弹解锁框重输
 - **批量操作**：暂无界面，D1 控制台（Dashboard → D1 → fav → Console）执行 SQL，例如：
   ```sql

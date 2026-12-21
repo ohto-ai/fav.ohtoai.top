@@ -8,7 +8,17 @@ const API_URL = '/api/favorites';
 const PASSWORD_KEY = 'favPassword'; // legacy key, cleared on load
 const SSO_SENTINEL = '__ohtoai_sso__';
 const VIEW_KEY = 'favView';
+const HIDDEN_PARAM = 'hidden';
 let ssoActive = false;
+
+// 只有 URL 带 ?hidden=1（或 ?hidden=true）时才显示被隐藏的收藏
+function showHiddenFromUrl() {
+    const value = new URLSearchParams(location.search).get(HIDDEN_PARAM);
+    return value === '1' || value === 'true';
+}
+
+const ICON_VISIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>';
+const ICON_COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11"/><path d="M5 15V4h11"/></svg>';
 
 const state = {
     items: [],
@@ -16,6 +26,7 @@ const state = {
     selectedTags: new Set(),
     search: '',
     view: localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid',
+    showHidden: showHiddenFromUrl(),
     drawerId: null,
     editingId: null, // 非空时模态框处于编辑模式
 };
@@ -70,7 +81,7 @@ let unlockResolver = null;
 
 function updateUnlockIcon() {
     const btn = $('unlockBtn');
-    if (btn) btn.textContent = getPassword() ? '🔓' : '🔒';
+    if (btn) btn.classList.toggle('is-unlocked', Boolean(getPassword()));
 }
 
 function setUnlockStatus(kind, message) {
@@ -83,10 +94,15 @@ function openUnlockDialog(purpose) {
     $('unlockTitle').textContent = purpose || '解锁管理';
     setUnlockStatus('');
     const backdrop = $('unlockBackdrop');
+    const link = backdrop.querySelector('a[href*="/api/sso/login"]');
+    // 登录完成后回到当前页（保留 ?hidden=1 之类的查询参数）
+    if (link) {
+        const returnTo = location.pathname + location.search;
+        link.href = `/api/sso/login?return_to=${encodeURIComponent(returnTo)}`;
+    }
     backdrop.hidden = false;
     requestAnimationFrame(() => document.body.classList.add('unlock-open'));
     setTimeout(() => {
-        const link = backdrop.querySelector('a[href*="/api/sso/login"]');
         if (link) link.focus();
     }, 200);
 }
@@ -227,7 +243,8 @@ function parseMarkdown(text) {
 // ---------- API ----------
 
 async function fetchFavorites() {
-    const response = await fetch(API_URL, { headers: { Accept: 'application/json' } });
+    const requestUrl = state.showHidden ? `${API_URL}?${HIDDEN_PARAM}=1` : API_URL;
+    const response = await fetch(requestUrl, { headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`接口返回 ${response.status}`);
     const payload = await response.json();
     if (!payload || payload.success !== true || !Array.isArray(payload.data)) {
@@ -304,6 +321,7 @@ function applyFilters() {
     const search = state.search.trim().toLowerCase();
 
     state.filtered = state.items.filter((item) => {
+        if (item.hidden && !state.showHidden) return false;
         const haystacks = [
             item.title || '',
             item.description || '',
@@ -355,6 +373,10 @@ function renderToolbar() {
 
     // 激活中的筛选条件 chips
     const chips = [];
+    if (state.showHidden) {
+        chips.push(`<span class="filter-chip filter-chip-hidden">含隐藏内容
+            <button data-clear-hidden aria-label="不再显示隐藏内容">✕</button></span>`);
+    }
     if (state.search.trim()) {
         chips.push(`<span class="filter-chip">搜索：${escapeHtml(state.search.trim())}
             <button data-clear-search aria-label="清除搜索">✕</button></span>`);
@@ -379,16 +401,18 @@ function tagChipsHtml(item, limit) {
 
 function cardHtml(item) {
     const domain = domainOf(item.url);
+    const hiddenClass = item.hidden ? ' is-hidden' : '';
+    const hiddenBadge = item.hidden ? '<span class="hidden-badge">已隐藏</span>' : '';
     const actions = `
         <div class="card-actions">
             ${item.url && isSafeUrl(item.url)
-                ? `<a class="icon-btn" data-action="visit" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" aria-label="访问链接" title="访问链接">↗</a>`
+                ? `<a class="icon-btn" data-action="visit" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" aria-label="访问链接" title="访问链接">${ICON_VISIT}</a>`
                 : ''}
-            <button class="icon-btn" data-action="copy" aria-label="复制链接" title="复制链接">⧉</button>
+            <button class="icon-btn" data-action="copy" aria-label="复制链接" title="复制链接">${ICON_COPY}</button>
         </div>`;
 
     return `
-        <article class="card" data-id="${item.id}" tabindex="0">
+        <article class="card${hiddenClass}" data-id="${item.id}" tabindex="0">
             <div class="card-head">
                 <span class="card-icon">${iconHtml(item.icon, item.title)}</span>
                 <h3 class="card-title">${escapeHtml(item.title)}</h3>
@@ -396,6 +420,7 @@ function cardHtml(item) {
             ${item.description ? `<p class="card-desc">${escapeHtml(item.description)}</p>` : ''}
             <div class="card-foot">
                 <div class="card-tags">
+                    ${hiddenBadge}
                     ${tagChipsHtml(item, 3)}
                     ${domain ? `<span class="card-domain">${escapeHtml(domain)}</span>` : ''}
                 </div>
@@ -406,20 +431,22 @@ function cardHtml(item) {
 
 function rowHtml(item) {
     const domain = domainOf(item.url);
+    const hiddenClass = item.hidden ? ' is-hidden' : '';
+    const hiddenBadge = item.hidden ? '<span class="hidden-badge">已隐藏</span>' : '';
     return `
-        <div class="row" data-id="${item.id}" tabindex="0">
+        <div class="row${hiddenClass}" data-id="${item.id}" tabindex="0">
             <span class="row-icon">${iconHtml(item.icon, item.title)}</span>
             <div class="row-main">
                 <span class="row-title">${escapeHtml(item.title)}</span>
                 ${item.description ? `<span class="row-desc">${escapeHtml(item.description)}</span>` : ''}
             </div>
-            <div class="row-tags">${tagChipsHtml(item, 2)}</div>
+            <div class="row-tags">${hiddenBadge}${tagChipsHtml(item, 2)}</div>
             ${domain ? `<span class="row-domain">${escapeHtml(domain)}</span>` : ''}
             <div class="row-actions">
                 ${item.url && isSafeUrl(item.url)
-                    ? `<a class="icon-btn" data-action="visit" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" aria-label="访问链接" title="访问链接">↗</a>`
+                    ? `<a class="icon-btn" data-action="visit" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" aria-label="访问链接" title="访问链接">${ICON_VISIT}</a>`
                     : ''}
-                <button class="icon-btn" data-action="copy" aria-label="复制链接" title="复制链接">⧉</button>
+                <button class="icon-btn" data-action="copy" aria-label="复制链接" title="复制链接">${ICON_COPY}</button>
             </div>
         </div>`;
 }
@@ -460,14 +487,18 @@ function drawerHtml(item) {
     const domain = domainOf(item.url);
     const tags = (item.tags || []).map((tag) =>
         `<span class="mini-tag">${escapeHtml(tag)}</span>`).join('');
+    const hiddenBadge = item.hidden ? '<span class="hidden-badge">已隐藏</span>' : '';
 
     return `
         <header class="drawer-head">
             <span class="drawer-icon">${iconHtml(item.icon, item.title)}</span>
             <div class="drawer-title-wrap">
-                <h2 class="drawer-title">${escapeHtml(item.title)}</h2>
+                <div class="drawer-title-row">
+                    <h2 class="drawer-title">${escapeHtml(item.title)}</h2>
+                    ${hiddenBadge}
+                </div>
                 ${domain && isSafeUrl(item.url)
-                    ? `<a class="drawer-domain" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(domain)}</a>`
+                    ? `<a class="drawer-domain" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(domain)}</a>`
                     : ''}
             </div>
             <button class="icon-btn" id="drawerCloseBtn" aria-label="关闭详情">✕</button>
@@ -479,9 +510,10 @@ function drawerHtml(item) {
             ${item.content ? `<div class="md">${parseMarkdown(item.content)}</div>` : ''}
         </div>
         <footer class="drawer-foot">
-            <button class="btn btn-secondary" id="drawerCopyBtn" title="复制链接">⧉ 复制</button>
-            <button class="btn btn-secondary" id="drawerEditBtn" title="编辑收藏">✎ 编辑</button>
-            <button class="btn btn-danger" id="drawerDeleteBtn" title="删除收藏">🗑 删除</button>
+            <button class="btn btn-secondary" id="drawerCopyBtn" title="复制链接">复制</button>
+            <button class="btn btn-secondary" id="drawerEditBtn" title="编辑收藏">编辑</button>
+            <button class="btn btn-secondary" id="drawerHideBtn" title="${item.hidden ? '取消隐藏，让这条收藏重新出现在列表里' : '隐藏这条收藏，默认不在列表里显示'}">${item.hidden ? '取消隐藏' : '隐藏'}</button>
+            <button class="btn btn-danger" id="drawerDeleteBtn" title="删除收藏">删除</button>
             ${item.url && isSafeUrl(item.url)
                 ? `<a class="btn btn-primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">访问 ↗</a>`
                 : ''}
@@ -505,6 +537,66 @@ function closeDrawer() {
     document.body.classList.remove('drawer-open');
     $('drawer').setAttribute('aria-hidden', 'true');
     setTimeout(() => { $('drawerBackdrop').hidden = true; }, 260);
+}
+
+/** 抽屉里的隐藏 / 取消隐藏：用完整字段 PUT，避免覆盖掉其他内容 */
+async function toggleDrawerHidden() {
+    const item = findItem(state.drawerId);
+    if (!item) return;
+    const nextHidden = !item.hidden;
+    const password = await ensurePassword(nextHidden ? '隐藏收藏' : '取消隐藏');
+    if (!password) return;
+
+    const btn = $('drawerHideBtn');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '处理中…';
+    }
+
+    try {
+        const response = await fetch(`${API_URL}/${item.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'x-fav-key': password },
+            body: JSON.stringify({
+                title: item.title,
+                url: item.url,
+                icon: item.icon,
+                description: item.description,
+                tags: item.tags || [],
+                content: item.content || '',
+                hidden: nextHidden
+            })
+        });
+        const body = await response.json().catch(() => null);
+
+        if (response.status === 200 && body && body.success) {
+            const index = state.items.findIndex((it) => it.id === item.id);
+            if (nextHidden && !state.showHidden) {
+                if (index !== -1) state.items.splice(index, 1);
+            } else if (index !== -1) {
+                state.items[index] = body.data;
+            }
+            renderSidebar();
+            applyFilters();
+            closeDrawer();
+            toast(nextHidden ? '已隐藏这条收藏（加 ?hidden=1 查看）' : '已取消隐藏');
+            return;
+        }
+        if (response.status === 403) {
+            clearPassword();
+            toast('管理登录已失效，请重新解锁');
+            requestPassword('重新解锁');
+        } else {
+            toast((body && body.error) || `操作失败（${response.status}）`);
+        }
+    } catch {
+        toast('网络错误，请稍后再试');
+    }
+
+    if (btn) {
+        btn.disabled = false;
+        btn.textContent = nextHidden ? '隐藏' : '取消隐藏';
+    }
 }
 
 // ---------- 复制链接 / 删除确认 ----------
@@ -546,7 +638,7 @@ function resetDeleteArmed() {
     clearTimeout(deleteArmedTimer);
     const btn = document.getElementById('drawerDeleteBtn');
     if (btn) {
-        btn.textContent = '🗑 删除';
+        btn.textContent = '删除';
         btn.classList.remove('armed');
         btn.disabled = false;
     }
@@ -585,7 +677,7 @@ async function handleDeleteClick(deleteBtn) {
             // 必须先关抽屉再清理状态；反过来 closeDrawer 会因"无打开抽屉"直接返回，
             // 导致抽屉卡在屏幕上关不掉（E2E 抓到过这个 bug）
             closeDrawer();
-            toast('🗑 已删除');
+            toast('已删除');
             return;
         }
         if (response.status === 403) {
@@ -620,6 +712,16 @@ function openModal(item = null) {
         $('itemTags').value = (item.tags || []).join(', ');
         $('itemDescription').value = item.description || '';
         $('itemContent').value = item.content || '';
+        $('itemHidden').checked = Boolean(item.hidden);
+    } else {
+        // 新增：清空上次编辑残留的内容
+        $('itemTitle').value = '';
+        $('itemUrl').value = '';
+        $('itemIcon').value = '';
+        $('itemTags').value = '';
+        $('itemDescription').value = '';
+        $('itemContent').value = '';
+        $('itemHidden').checked = false;
     }
 
     const backdrop = $('modalBackdrop');
@@ -811,6 +913,7 @@ async function handleFormSubmit(e) {
     const description = $('itemDescription').value.trim();
     const tags = $('itemTags').value.trim();
     const content = $('itemContent').value.trim();
+    const hidden = $('itemHidden').checked;
 
     if (!title || !url) {
         setFormStatus('error', '请填写标题和链接');
@@ -838,27 +941,41 @@ async function handleFormSubmit(e) {
                 icon: icon || undefined,
                 description: description || undefined,
                 tags: tags || undefined,
-                content: content || undefined
+                content: content || undefined,
+                hidden
             }, password, state.editingId));
 
             if ((status === 201 || status === 200) && body && body.success) {
                 savePassword(password);
                 if (state.editingId) {
-                    // 编辑：原地替换，保持列表顺序不变
+                    // 编辑：原地替换，保持列表顺序不变；
+                    // 如果刚被设为隐藏且当前没开 ?hidden=1，就从列表里移除
                     const index = state.items.findIndex((it) => it.id === state.editingId);
-                    if (index !== -1) state.items[index] = body.data;
+                    if (index !== -1) {
+                        if (body.data.hidden && !state.showHidden) {
+                            state.items.splice(index, 1);
+                        } else {
+                            state.items[index] = body.data;
+                        }
+                    }
                     renderSidebar();
                     applyFilters();
                     closeModal();
-                    toast('✅ 已保存修改');
+                    toast(body.data.hidden && !state.showHidden
+                        ? '已保存，这条收藏已隐藏（加 ?hidden=1 查看）'
+                        : '已保存修改');
                 } else {
-                    // 新增：插到列表最前面，不整页刷新
-                    state.items.unshift(body.data);
+                    // 新增：插到列表最前面，不整页刷新；隐藏条目在普通模式下不显示
+                    if (!body.data.hidden || state.showHidden) {
+                        state.items.unshift(body.data);
+                    }
                     state.selectedTags.clear();
                     renderSidebar();
                     applyFilters();
                     closeModal();
-                    toast('✅ 已添加收藏');
+                    toast(body.data.hidden && !state.showHidden
+                        ? '已添加并隐藏（加 ?hidden=1 查看）'
+                        : '已添加收藏');
                 }
                 return;
             }
@@ -911,7 +1028,7 @@ function handleEntryClick(e) {
         if (actionEl.dataset.action === 'copy') {
             const item = findItem(id);
             if (item && item.url) {
-                copyText(item.url).then((ok) => toast(ok ? '🔗 链接已复制' : '复制失败'));
+                copyText(item.url).then((ok) => toast(ok ? '链接已复制' : '复制失败'));
             }
         }
         // visit 是真实链接，浏览器自行打开新标签页
@@ -933,12 +1050,11 @@ function handleEntryKeydown(e) {
 }
 
 function bindEvents() {
-    // 主题
+    // 主题（图标由 CSS 按 data-theme 切换）
     $('themeToggle').addEventListener('click', () => {
         const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
         localStorage.setItem('theme', next);
-        $('themeToggle').textContent = next === 'dark' ? '☀️' : '🌙';
     });
 
     // 搜索
@@ -1012,6 +1128,14 @@ function bindEvents() {
 
     $('tagClearBtn').addEventListener('click', clearFilters);
     $('activeFilters').addEventListener('click', (e) => {
+        if (e.target.closest('[data-clear-hidden]')) {
+            state.showHidden = false;
+            const url = new URL(location.href);
+            url.searchParams.delete(HIDDEN_PARAM);
+            history.replaceState(null, '', url.pathname + url.search + url.hash);
+            loadFavorites();
+            return;
+        }
         if (e.target.closest('[data-clear-search]')) {
             $('searchInput').value = '';
             state.search = '';
@@ -1040,8 +1164,13 @@ function bindEvents() {
         if (e.target.closest('#drawerCopyBtn')) {
             const item = findItem(state.drawerId);
             if (item && item.url) {
-                copyText(item.url).then((copied) => toast(copied ? '🔗 链接已复制' : '复制失败'));
+                copyText(item.url).then((copied) => toast(copied ? '链接已复制' : '复制失败'));
             }
+            return;
+        }
+
+        if (e.target.closest('#drawerHideBtn')) {
+            toggleDrawerHidden();
             return;
         }
 
@@ -1125,7 +1254,6 @@ function init() {
     // 主题
     const savedTheme = localStorage.getItem('theme') || 'light';
     document.documentElement.setAttribute('data-theme', savedTheme);
-    $('themeToggle').textContent = savedTheme === 'dark' ? '☀️' : '🌙';
 
     // 解锁状态图标
     updateUnlockIcon();

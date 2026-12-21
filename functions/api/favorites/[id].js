@@ -35,17 +35,29 @@ export async function onRequestPut(context) {
     const updated = await env.DB
       .prepare(
         `UPDATE favorites
-         SET title = ?, url = ?, icon = ?, description = ?, tags = ?, content = ?,
+         SET title = ?, url = ?, icon = ?, description = ?, tags = ?, content = ?, hidden = ?,
              updated_at = datetime('now')
          WHERE id = ?
          RETURNING *`
       )
-      .bind(fields.title, fields.url, fields.icon, fields.description, fields.tags, fields.content, id)
+      .bind(
+        fields.title,
+        fields.url,
+        fields.icon,
+        fields.description,
+        fields.tags,
+        fields.content,
+        fields.hidden,
+        id
+      )
       .first();
 
     if (!updated) return fail(404, '收藏不存在（可能已被删除）');
     return ok(toPublic(updated));
   } catch (err) {
+    if (String(err && err.message).includes('no such column: hidden')) {
+      return fail(500, '数据库尚未迁移：请执行 migrations/0002_hidden.sql');
+    }
     if (isUniqueUrlError(err)) {
       return fail(409, '该链接已经收藏过了（被另一条记录占用）');
     }

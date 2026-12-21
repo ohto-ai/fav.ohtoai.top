@@ -139,6 +139,10 @@ function validateFields(body) {
     return { error: `详细内容过长（最多 ${LIMITS.content} 字符）` };
   }
 
+  // 隐藏开关：接受 boolean / 0 / 1 / 'true' / 'false'，统一存 0 或 1
+  const hidden = body.hidden === true || body.hidden === 1 ||
+    body.hidden === '1' || body.hidden === 'true' ? 1 : 0;
+
   return {
     fields: {
       title,
@@ -148,6 +152,7 @@ function validateFields(body) {
       tags: JSON.stringify(tagsResult.value),
       rawTags: tagsResult.value,
       content,
+      hidden,
     },
   };
 }
@@ -169,6 +174,7 @@ function toPublic(row) {
     description: row.description,
     tags,
     content: row.content,
+    hidden: Boolean(row.hidden),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

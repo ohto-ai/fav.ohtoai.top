@@ -2,7 +2,8 @@
  * /api/favorites —— 列表读 + 新增写
  *
  * GET  公开：返回收藏列表，按创建时间倒序。单条查询，无 N+1。
- * POST 密码保护：新增收藏，管理密码通过请求头 x-fav-key 携带。
+ *      默认不含 hidden = 1 的收藏；?hidden=1 时一并返回（页面 URL 加 ?hidden=1）。
+ * POST 密码保护（ohtoai SSO 管理 Cookie）：新增收藏。
  *
  * 单条收藏的编辑 / 删除见 [id].js，站点信息抓取见 ../preview.js（/api/preview）。
  * 共享的鉴权 / 校验 / 行转换逻辑在 functions/_lib.js。
@@ -23,13 +24,27 @@ export async function onRequestGet(context) {
   const url = new URL(context.request.url);
   const rawLimit = parseInt(url.searchParams.get('limit'), 10);
   const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 1000) : 500;
+  const rawHidden = String(url.searchParams.get('hidden') || '').toLowerCase();
+  const includeHidden = rawHidden === '1' || rawHidden === 'true';
 
-  const { results } = await context.env.DB
-    .prepare('SELECT * FROM favorites ORDER BY created_at DESC, id DESC LIMIT ?')
-    .bind(limit)
-    .all();
+  const sql = includeHidden
+    ? 'SELECT * FROM favorites ORDER BY created_at DESC, id DESC LIMIT ?'
+    : 'SELECT * FROM favorites WHERE hidden = 0 ORDER BY created_at DESC, id DESC LIMIT ?';
 
-  return ok(results.map(toPublic));
+  try {
+    const { results } = await context.env.DB.prepare(sql).bind(limit).all();
+    return ok(results.map(toPublic));
+  } catch (err) {
+    // 还没执行 migrations/0002_hidden.sql 时，至少保证列表仍然可读（全部视为未隐藏）
+    if (!includeHidden && String(err && err.message).includes('no such column: hidden')) {
+      const { results } = await context.env.DB
+        .prepare('SELECT * FROM favorites ORDER BY created_at DESC, id DESC LIMIT ?')
+        .bind(limit)
+        .all();
+      return ok(results.map(toPublic));
+    }
+    throw err;
+  }
 }
 
 export async function onRequestPost(context) {
@@ -48,9 +63,17 @@ export async function onRequestPost(context) {
   try {
     const { meta } = await env.DB
       .prepare(
-        'INSERT INTO favorites (title, url, icon, description, tags, content) VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO favorites (title, url, icon, description, tags, content, hidden) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
-      .bind(fields.title, fields.url, fields.icon, fields.description, fields.tags, fields.content)
+      .bind(
+        fields.title,
+        fields.url,
+        fields.icon,
+        fields.description,
+        fields.tags,
+        fields.content,
+        fields.hidden
+      )
       .run();
 
     return ok(
@@ -62,12 +85,16 @@ export async function onRequestPost(context) {
         description: fields.description,
         tags: fields.rawTags,
         content: fields.content,
+        hidden: Boolean(fields.hidden),
         createdAt: nowUtcString(),
         updatedAt: nowUtcString(),
       },
       201
     );
   } catch (err) {
+    if (String(err && err.message).includes('no such column: hidden')) {
+      return fail(500, '数据库尚未迁移：请执行 migrations/0002_hidden.sql');
+    }
     if (isUniqueUrlError(err)) {
       return fail(409, '该链接已经收藏过了');
     }
