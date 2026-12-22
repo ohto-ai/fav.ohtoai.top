@@ -9,8 +9,21 @@
 import { fail, ok } from '../_lib.js';
 import { readSsoAdminCookie } from '../_sso_session.js';
 
+async function avatarUrlForEmail(email, size = 96) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
+  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `https://avatar.ohtoai.top/avatar/${hash}?s=${size}&d=identicon`;
+}
+
 export async function onRequestGet(context) {
   const sso = await readSsoAdminCookie(context.request, context.env);
   if (!sso) return fail(401, '请使用 ohtoai SSO 登录');
-  return ok({ unlocked: true, sso: true, email: sso.email });
+  return ok({
+    unlocked: true,
+    sso: true,
+    email: sso.email,
+    avatarUrl: await avatarUrlForEmail(sso.email),
+  });
 }

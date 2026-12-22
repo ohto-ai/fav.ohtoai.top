@@ -420,6 +420,26 @@ a:hover {
     margin-left: auto;
 }
 
+.sso-account {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.sso-account[hidden] {
+    display: none;
+}
+
+.sso-account-avatar {
+    display: block;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+}
+
 .sidebar-toggle {
     display: none;
 }

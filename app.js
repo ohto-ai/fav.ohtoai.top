@@ -10,6 +10,8 @@ const SSO_SENTINEL = '__ohtoai_sso__';
 const VIEW_KEY = 'favView';
 const HIDDEN_PARAM = 'hidden';
 let ssoActive = false;
+let ssoEmail = '';
+let ssoAvatarUrl = '';
 
 // 只有 URL 带 ?hidden=1（或 ?hidden=true）时才显示被隐藏的收藏
 function showHiddenFromUrl() {
@@ -48,6 +50,23 @@ function clearPassword() {
     localStorage.removeItem(PASSWORD_KEY);
     sessionStorage.removeItem(PASSWORD_KEY);
     updateUnlockIcon();
+    updateSsoAccount();
+}
+
+function updateSsoAccount() {
+    const box = $('ssoAccount');
+    const img = $('ssoAccountAvatar');
+    if (!box || !img) return;
+    if (ssoActive && ssoAvatarUrl) {
+        if (img.getAttribute('src') !== ssoAvatarUrl) img.src = ssoAvatarUrl;
+        img.onerror = () => { box.hidden = true; };
+        box.title = ssoEmail ? `已通过 ohtoai SSO 登录：${ssoEmail}` : '已通过 ohtoai SSO 登录';
+        box.hidden = false;
+    } else {
+        img.removeAttribute('src');
+        box.hidden = true;
+        box.title = '';
+    }
 }
 
 // 登录过 ohtoai SSO 时，服务端会给浏览器一个 HttpOnly 管理 Cookie。
@@ -58,18 +77,24 @@ async function checkSsoSession() {
         const body = await response.json().catch(() => null);
         if (response.ok && body && body.success && body.data && body.data.sso) {
             ssoActive = true;
+            ssoEmail = body.data.email || '';
+            ssoAvatarUrl = body.data.avatarUrl || '';
             localStorage.removeItem(PASSWORD_KEY);
             sessionStorage.removeItem(PASSWORD_KEY);
             updateUnlockIcon();
+            updateSsoAccount();
             return true;
         }
     } catch {
         // 网络失败时保持离线密码流程
     }
     ssoActive = false;
+    ssoEmail = '';
+    ssoAvatarUrl = '';
     localStorage.removeItem(PASSWORD_KEY);
     sessionStorage.removeItem(PASSWORD_KEY);
     updateUnlockIcon();
+    updateSsoAccount();
     return false;
 }
 
