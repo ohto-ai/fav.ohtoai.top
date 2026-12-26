@@ -28,8 +28,8 @@ export async function onRequestGet(context) {
   const includeHidden = rawHidden === '1' || rawHidden === 'true';
 
   const sql = includeHidden
-    ? 'SELECT * FROM favorites ORDER BY created_at DESC, id DESC LIMIT ?'
-    : 'SELECT * FROM favorites WHERE hidden = 0 ORDER BY created_at DESC, id DESC LIMIT ?';
+    ? 'SELECT * FROM fav_favorites ORDER BY created_at DESC, id DESC LIMIT ?'
+    : 'SELECT * FROM fav_favorites WHERE hidden = 0 ORDER BY created_at DESC, id DESC LIMIT ?';
 
   try {
     const { results } = await context.env.DB.prepare(sql).bind(limit).all();
@@ -38,7 +38,7 @@ export async function onRequestGet(context) {
     // 还没执行 migrations/0002_hidden.sql 时，至少保证列表仍然可读（全部视为未隐藏）
     if (!includeHidden && String(err && err.message).includes('no such column: hidden')) {
       const { results } = await context.env.DB
-        .prepare('SELECT * FROM favorites ORDER BY created_at DESC, id DESC LIMIT ?')
+        .prepare('SELECT * FROM fav_favorites ORDER BY created_at DESC, id DESC LIMIT ?')
         .bind(limit)
         .all();
       return ok(results.map(toPublic));
@@ -63,7 +63,7 @@ export async function onRequestPost(context) {
   try {
     const { meta } = await env.DB
       .prepare(
-        'INSERT INTO favorites (title, url, icon, description, tags, content, hidden) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO fav_favorites (title, url, icon, description, tags, content, hidden) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
       .bind(
         fields.title,

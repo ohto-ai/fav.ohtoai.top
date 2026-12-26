@@ -89,7 +89,7 @@ Cloudflare Pages
 ```bash
 npm install                     # 安装 wrangler
 cp .dev.vars.example .dev.vars  # 本地管理密码（默认 dev）
-npm run db:init:local           # 建表（本地 D1）
+npm run db:migrate:local           # 建表（本地 D1）
 npm run db:migrate:local        # 增量迁移：hidden 字段（本地 D1）
 npm run seed:local              # 可选：导入历史数据
 npm run dev                     # http://localhost:8788

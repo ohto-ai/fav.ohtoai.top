@@ -27,8 +27,8 @@ service = "sso-auth"
 # ---------- 绑定 ----------
 
 [[d1_databases]]
-binding = "DB"                # 代码里用 env.DB 访问（functions/api/favorites.js）
-database_name = "fav"
-# 本地开发用不到真实 ID；执行 `npx wrangler d1 create fav` 后，
-# 把输出里的 database_id 换掉下面的占位值（SETUP.md 第 1 步）
-database_id = "ee1912c9-8d2c-4965-9b13-b048f0fb2e81"
+binding = "DB"
+database_name = "ohtoai-apps-db"
+database_id = "dc1b92f4-ef6f-48cd-a189-0dbdac4998a1"
+migrations_dir = "migrations"
+migrations_table = "fav_migrations"

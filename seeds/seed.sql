@@ -2,7 +2,7 @@
 -- 导入方式：npm run seed:local（本地）/ npm run seed:remote（线上）
 -- 只需在空库上导入一次；重复执行安全（INSERT OR IGNORE + url 唯一索引）
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     '食用手册',
     'https://cook.yunyoujun.cn/',
     '🍳',

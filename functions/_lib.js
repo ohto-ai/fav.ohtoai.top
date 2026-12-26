@@ -194,7 +194,7 @@ function nowUtcString() {
 
 /** UNIQUE(url) 冲突（新增/编辑成已存在的链接）→ 409 */
 function isUniqueUrlError(err) {
-  return String(err && err.message).includes('UNIQUE constraint failed: favorites.url');
+  return String(err && err.message).includes('UNIQUE constraint failed: fav_favorites.url');
 }
 
 export {

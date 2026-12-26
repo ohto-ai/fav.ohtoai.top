@@ -1,5 +1,5 @@
 /**
- * 一次性迁移工具：读取旧的 data.js，生成 migrations/seed.sql
+ * 一次性迁移工具：读取旧的 data.js，生成 seeds/seed.sql
  *
  * 用途：把 GitHub Issue 流程时代积攒在 data.js 里的收藏，导入到 D1。
  * 运行：npm run seed:generate （需要 Node 18+）
@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const dataPath = fileURLToPath(new URL('../data.js', import.meta.url));
-const outPath = fileURLToPath(new URL('../migrations/seed.sql', import.meta.url));
+const outPath = fileURLToPath(new URL('../seeds/seed.sql', import.meta.url));
 
 // data.js 是「const collectionsData = [...]」的普通脚本，包一层取出数组
 const source = readFileSync(dataPath, 'utf8');
@@ -53,7 +53,7 @@ const header = `-- 收藏历史数据 · 由 scripts/generate-seed.mjs 从旧 da
 
 const statements = rows.map(
   (row) =>
-    `INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (\n` +
+    `INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (\n` +
     `    ${sqlString(row.title)},\n` +
     `    ${sqlString(row.url)},\n` +
     `    ${sqlString(row.icon)},\n` +
@@ -66,4 +66,4 @@ const statements = rows.map(
 writeFileSync(outPath, `${header}\n${statements.join('\n\n')}\n`, 'utf8');
 
 const withUrl = rows.filter((row) => row.url).length;
-console.log(`已生成 migrations/seed.sql：共 ${rows.length} 条，其中 ${withUrl} 条从 content 提取到了链接`);
+console.log(`已生成 seeds/seed.sql：共 ${rows.length} 条，其中 ${withUrl} 条从 content 提取到了链接`);

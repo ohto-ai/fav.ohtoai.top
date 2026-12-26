@@ -23,9 +23,9 @@ npx wrangler d1 create fav
 ## 2. 建表 + 导入历史数据
 
 ```bash
-npm run db:init:remote     # 执行 migrations/0001_init.sql，创建 favorites 表
+npm run db:migrate:remote     # 执行 migrations/0001_init.sql，创建 favorites 表
 npm run db:migrate:remote  # 执行 migrations/0002_hidden.sql，增加 hidden 字段
-npm run seed:remote        # 可选：把旧 data.js 里的 17 条收藏导进去（migrations/seed.sql）
+npm run seed:remote        # 可选：把旧 data.js 里的 17 条收藏导进去（seeds/seed.sql）
 ```
 
 `db:init` 和 `seed` 都可重复执行，不会插重（建表 `IF NOT EXISTS`，种子数据 `INSERT OR IGNORE` + url 唯一索引）；`db:migrate:remote` 只需执行一次（已存在的库升级时也要跑这一步，否则隐藏开关写入会提示数据库尚未迁移）。
@@ -109,7 +109,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST https://fav.ohtoai.top/api/favo
 | 页面显示「收藏列表加载失败」 | Functions 没跑起来或没绑定 D1：检查项目名是否为 `fav`、Bindings 里有没有 `DB`；没有就按第 3 步的提示手动加 |
 | 提交返回 503 | 没设 `FAV_PASSWORD`，回到第 5 步 |
 | 提交一直 403 | 密码不对；或你在 dashboard 改过密码而浏览器还存着旧密码（关掉标签页重开即可） |
-| `npm run db:init:remote` 报找不到数据库 | `wrangler.toml` 里的 `database_id` 还没替换成第 1 步的真实值 |
+| `npm run db:migrate:remote` 报找不到数据库 | `wrangler.toml` 里的 `database_id` 还没替换成第 1 步的真实值 |
 | 本地 `npm run dev` 正常、线上 503 | Secret 只配在本地 `.dev.vars` 了；线上要单独执行第 5 步 |
 
 ## 日常使用

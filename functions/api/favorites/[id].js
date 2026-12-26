@@ -34,7 +34,7 @@ export async function onRequestPut(context) {
   try {
     const updated = await env.DB
       .prepare(
-        `UPDATE favorites
+        `UPDATE fav_favorites
          SET title = ?, url = ?, icon = ?, description = ?, tags = ?, content = ?, hidden = ?,
              updated_at = datetime('now')
          WHERE id = ?
@@ -76,7 +76,7 @@ export async function onRequestDelete(context) {
 
   try {
     const { meta } = await env.DB
-      .prepare('DELETE FROM favorites WHERE id = ?')
+      .prepare('DELETE FROM fav_favorites WHERE id = ?')
       .bind(id)
       .run();
 
