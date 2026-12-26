@@ -10,7 +10,7 @@
  * 所有 SQL 都是参数化查询（prepare + bind），用户输入永不进 SQL 文本。
  */
 
-import { readSsoAdminCookie } from './_sso_session.js';
+import { hasAdminAccess, readSsoAdminCookie } from './_sso_session.js';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
 
@@ -53,8 +53,15 @@ function timingSafeEqual(a, b) {
 /** 写接口鉴权。返回 Response 表示鉴权失败，返回 null 表示通过 */
 async function requireWriteAuth(request, env) {
   // 只接受具备管理权限的 ohtoai SSO 管理会话；旧的管理密码入口已移除。
-  if (await readSsoAdminCookie(request, env)) return null;
-  return fail(403, '需要 ohtoai SSO 管理权限');
+  const sso = await readSsoAdminCookie(request, env);
+  if (!sso) return fail(401, '请使用 ohtoai SSO 登录');
+  if (!(await hasAdminAccess(env, sso))) {
+    return fail(
+      403,
+      `当前账户${sso.email ? `（${sso.email}）` : ''}已登录，但没有收藏集管理权限，请联系管理员分配权限组`,
+    );
+  }
+  return null;
 }
 
 /** 解析请求体 JSON，坏 JSON / 非对象返回 null */

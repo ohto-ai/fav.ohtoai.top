@@ -7,7 +7,7 @@
  */
 
 import { fail, ok } from '../_lib.js';
-import { readSsoAdminCookie } from '../_sso_session.js';
+import { hasAdminAccess, readSsoAdminCookie } from '../_sso_session.js';
 
 async function avatarUrlForEmail(email, size = 96) {
   const normalized = String(email || '').trim().toLowerCase();
@@ -20,6 +20,12 @@ async function avatarUrlForEmail(email, size = 96) {
 export async function onRequestGet(context) {
   const sso = await readSsoAdminCookie(context.request, context.env);
   if (!sso) return fail(401, '请使用 ohtoai SSO 登录');
+  if (!(await hasAdminAccess(context.env, sso))) {
+    return fail(
+      403,
+      `当前账户${sso.email ? `（${sso.email}）` : ''}已登录，但没有收藏集管理权限，请联系管理员分配权限组`,
+    );
+  }
   return ok({
     unlocked: true,
     sso: true,

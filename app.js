@@ -12,6 +12,7 @@ const HIDDEN_PARAM = 'hidden';
 let ssoActive = false;
 let ssoEmail = '';
 let ssoAvatarUrl = '';
+let ssoForbiddenMessage = '';
 
 // 只有 URL 带 ?hidden=1（或 ?hidden=true）时才显示被隐藏的收藏
 function showHiddenFromUrl() {
@@ -79,11 +80,23 @@ async function checkSsoSession() {
             ssoActive = true;
             ssoEmail = body.data.email || '';
             ssoAvatarUrl = body.data.avatarUrl || '';
+            ssoForbiddenMessage = '';
             localStorage.removeItem(PASSWORD_KEY);
             sessionStorage.removeItem(PASSWORD_KEY);
             updateUnlockIcon();
             updateSsoAccount();
-            return true;
+            return 'ok';
+        }
+        if (response.status === 403) {
+            ssoActive = false;
+            ssoEmail = '';
+            ssoAvatarUrl = '';
+            ssoForbiddenMessage = (body && body.error) || '当前账户已登录，但没有收藏集管理权限，请联系管理员分配权限组。';
+            localStorage.removeItem(PASSWORD_KEY);
+            sessionStorage.removeItem(PASSWORD_KEY);
+            updateUnlockIcon();
+            updateSsoAccount();
+            return 'forbidden';
         }
     } catch {
         // 网络失败时保持离线密码流程
@@ -91,11 +104,12 @@ async function checkSsoSession() {
     ssoActive = false;
     ssoEmail = '';
     ssoAvatarUrl = '';
+    ssoForbiddenMessage = '';
     localStorage.removeItem(PASSWORD_KEY);
     sessionStorage.removeItem(PASSWORD_KEY);
     updateUnlockIcon();
     updateSsoAccount();
-    return false;
+    return 'none';
 }
 
 // ---------- 管理解锁 ----------
@@ -118,6 +132,9 @@ function setUnlockStatus(kind, message) {
 function openUnlockDialog(purpose) {
     $('unlockTitle').textContent = purpose || '解锁管理';
     setUnlockStatus('');
+    if (ssoForbiddenMessage) {
+        setUnlockStatus('error', ssoForbiddenMessage);
+    }
     const backdrop = $('unlockBackdrop');
     const link = backdrop.querySelector('a[href*="/api/sso/login"]');
     // 登录完成后回到当前页（保留 ?hidden=1 之类的查询参数）
@@ -1287,13 +1304,15 @@ function init() {
     loadFavorites();
 
     void (async () => {
-        const ssoOk = await checkSsoSession();
+        const ssoState = await checkSsoSession();
         const ssoError = new URLSearchParams(location.search).get('sso_error');
         if (ssoError) {
             openUnlockDialog('SSO 登录失败');
             setUnlockStatus('error', `SSO 登录失败：${ssoError}`);
-        } else if (ssoOk) {
+        } else if (ssoState === 'ok') {
             toast('已通过 ohtoai SSO 解锁');
+        } else if (ssoState === 'forbidden') {
+            openUnlockDialog('没有管理权限');
         }
     })();
 }

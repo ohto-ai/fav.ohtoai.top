@@ -6,6 +6,11 @@
 
 import { adminPermission, checkSsoUserPermission } from './_sso.js';
 
+export async function hasAdminAccess(env, session) {
+  if (!session || typeof session.sub !== 'string' || !session.sub) return false;
+  return checkSsoUserPermission(env, session.sub, adminPermission(env));
+}
+
 const COOKIE = 'fav_admin';
 
 function base64url(bytes) {
@@ -121,15 +126,6 @@ export async function readSsoAdminCookie(request, env) {
       !payload.email ||
       typeof payload.exp !== 'number' ||
       payload.exp <= Date.now()
-    ) {
-      return null;
-    }
-    if (
-      !(await checkSsoUserPermission(
-        env,
-        payload.sub,
-        adminPermission(env),
-      ))
     ) {
       return null;
     }
