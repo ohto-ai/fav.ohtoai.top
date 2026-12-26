@@ -57,14 +57,19 @@ function clearPassword() {
 function updateSsoAccount() {
     const box = $('ssoAccount');
     const img = $('ssoAccountAvatar');
+    const emailEl = $('ssoAccountEmail');
     if (!box || !img) return;
-    if (ssoActive && ssoAvatarUrl) {
+    if ((ssoActive || ssoEmail) && ssoAvatarUrl) {
         if (img.getAttribute('src') !== ssoAvatarUrl) img.src = ssoAvatarUrl;
         img.onerror = () => { box.hidden = true; };
-        box.title = ssoEmail ? `已通过 ohtoai SSO 登录：${ssoEmail}` : '已通过 ohtoai SSO 登录';
+        if (emailEl) emailEl.textContent = ssoEmail || '';
+        box.title = ssoActive
+            ? (ssoEmail ? `已通过 ohtoai SSO 登录：${ssoEmail}` : '已通过 ohtoai SSO 登录')
+            : `已登录${ssoEmail ? `：${ssoEmail}` : ''}，但没有管理权限`;
         box.hidden = false;
     } else {
         img.removeAttribute('src');
+        if (emailEl) emailEl.textContent = '';
         box.hidden = true;
         box.title = '';
     }
@@ -89,8 +94,8 @@ async function checkSsoSession() {
         }
         if (response.status === 403) {
             ssoActive = false;
-            ssoEmail = '';
-            ssoAvatarUrl = '';
+            ssoEmail = (body && body.email) || '';
+            ssoAvatarUrl = (body && body.avatarUrl) || '';
             ssoForbiddenMessage = (body && body.error) || '当前账户已登录，但没有收藏集管理权限，请联系管理员分配权限组。';
             localStorage.removeItem(PASSWORD_KEY);
             sessionStorage.removeItem(PASSWORD_KEY);

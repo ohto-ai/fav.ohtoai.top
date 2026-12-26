@@ -423,6 +423,14 @@ a:hover {
 .sso-account {
     display: inline-flex;
     align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 10px 0 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 12px;
+    font-weight: 600;
+    min-width: 0;
     flex-shrink: 0;
 }
 
@@ -438,6 +446,20 @@ a:hover {
     object-fit: cover;
     border: 1px solid var(--border);
     background: var(--surface-2);
+    flex: none;
+}
+
+.sso-account-email {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+}
+
+@media (max-width: 760px) {
+    .sso-account-email { display: none; }
+    .sso-account { padding: 0 6px; }
 }
 
 .sidebar-toggle {
@@ -1710,3 +1732,6 @@ body.toast-open .toast {
         padding: 4vh 10px 12px;
     }
 }
+
+/* Unified style: square corners everywhere */
+*, *::before, *::after { border-radius: 0 !important; }

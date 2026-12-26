@@ -6,7 +6,7 @@
  * 前端「解锁管理」对话框用它验证密码，验证通过才把密码写进 localStorage。
  */
 
-import { fail, ok } from '../_lib.js';
+import { fail, json, ok } from '../_lib.js';
 import { hasAdminAccess, readSsoAdminCookie } from '../_sso_session.js';
 
 async function avatarUrlForEmail(email, size = 96) {
@@ -21,10 +21,12 @@ export async function onRequestGet(context) {
   const sso = await readSsoAdminCookie(context.request, context.env);
   if (!sso) return fail(401, '请使用 ohtoai SSO 登录');
   if (!(await hasAdminAccess(context.env, sso))) {
-    return fail(
-      403,
-      `当前账户${sso.email ? `（${sso.email}）` : ''}已登录，但没有收藏集管理权限，请联系管理员分配权限组`,
-    );
+    return json(403, {
+      success: false,
+      error: `当前账户${sso.email ? `（${sso.email}）` : ''}已登录，但没有收藏集管理权限，请联系管理员分配权限组`,
+      email: sso.email,
+      avatarUrl: await avatarUrlForEmail(sso.email),
+    });
   }
   return ok({
     unlocked: true,
