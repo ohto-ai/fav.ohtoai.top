@@ -1,7 +1,10 @@
 /**
  * Signed admin session cookie used after an ohtoai SSO login.
- * The cookie contains only the email and an expiry; no OAuth tokens.
+ * The cookie contains the SSO account id, email and an expiry; no OAuth tokens.
+ * Admin permission is re-checked live against SSO (with a short cache).
  */
+
+import { adminPermission, checkSsoUserPermission } from './_sso.js';
 
 const COOKIE = 'fav_admin';
 
@@ -69,15 +72,19 @@ function cookieValue(secret) {
 export async function createSsoAdminCookie(
   request,
   env,
-  email,
+  user,
   sessionExpiresAt,
 ) {
   const secret = cookieValue(env.SSO_STATE_SECRET);
   if (!secret) throw new Error('SSO_STATE_SECRET is not configured');
   const expiresAtMs = sessionExpiresAt * 1000;
+  const sub = user && typeof user.sub === 'string' ? user.sub : '';
+  const email = user && typeof user.email === 'string' ? user.email : '';
+  if (!sub || !email) throw new Error('SSO 用户信息不完整');
   const payload = {
-    v: 1,
-    email: String(email || '').slice(0, 320),
+    v: 2,
+    sub: sub.slice(0, 320),
+    email: email.slice(0, 320),
     exp: expiresAtMs,
   };
   const body = base64url(new TextEncoder().encode(JSON.stringify(payload)));
@@ -107,7 +114,9 @@ export async function readSsoAdminCookie(request, env) {
     const payload = JSON.parse(new TextDecoder().decode(fromBase64url(body)));
     if (
       !payload ||
-      payload.v !== 1 ||
+      payload.v !== 2 ||
+      typeof payload.sub !== 'string' ||
+      !payload.sub ||
       typeof payload.email !== 'string' ||
       !payload.email ||
       typeof payload.exp !== 'number' ||
@@ -115,7 +124,16 @@ export async function readSsoAdminCookie(request, env) {
     ) {
       return null;
     }
-    return { email: payload.email, exp: payload.exp };
+    if (
+      !(await checkSsoUserPermission(
+        env,
+        payload.sub,
+        adminPermission(env),
+      ))
+    ) {
+      return null;
+    }
+    return { email: payload.email, sub: payload.sub, exp: payload.exp };
   } catch {
     return null;
   }

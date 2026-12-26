@@ -52,9 +52,9 @@ function timingSafeEqual(a, b) {
 
 /** 写接口鉴权。返回 Response 表示鉴权失败，返回 null 表示通过 */
 async function requireWriteAuth(request, env) {
-  // 只接受 ohtoai SSO 管理会话；旧的管理密码入口已移除。
+  // 只接受具备管理权限的 ohtoai SSO 管理会话；旧的管理密码入口已移除。
   if (await readSsoAdminCookie(request, env)) return null;
-  return fail(403, '请使用 ohtoai SSO 登录');
+  return fail(403, '需要 ohtoai SSO 管理权限');
 }
 
 /** 解析请求体 JSON，坏 JSON / 非对象返回 null */
