@@ -745,15 +745,17 @@ async function handleDeleteClick(deleteBtn) {
 
 // ---------- 新增 / 编辑收藏模态框 ----------
 
+let formScrollTop = 0; // 从预览面板返回编辑时恢复原来的滚动位置
+
 function openModal(item = null) {
     state.editingId = item ? item.id : null;
     $('modalTitle').textContent = item ? '编辑收藏' : '新增收藏';
-    $('submitBtn').textContent = item ? '保存修改' : '保存收藏';
+    setSubmitLabel();
     setUrlHint('', '');
     setTagsHint('', '');
     resetTagSuggestState();
     setFormStatus('');
-    showFormPanel();
+    showFormPanel(true);
 
     if (item) {
         // 编辑：把现有内容灌进表单；icon 的默认值 🎯 也显示出来，
@@ -776,28 +778,177 @@ function openModal(item = null) {
         $('itemHidden').checked = false;
     }
 
+    syncFormMeta(); // 字数统计 + 图标预览
+
     const backdrop = $('modalBackdrop');
     backdrop.hidden = false;
     requestAnimationFrame(() => document.body.classList.add('modal-open'));
-    setTimeout(() => $('itemTitle').focus(), 220);
+    // 输入顺序从链接开始：新增时聚焦链接；编辑时多半是改标题，聚焦标题
+    setTimeout(() => (state.editingId ? $('itemTitle') : $('itemUrl')).focus(), 220);
 }
 
 function closeModal() {
     state.editingId = null;
     resetTagSuggestState();
+    clearTimeout(iconPreviewTimer);
     document.body.classList.remove('modal-open');
     setTimeout(() => { $('modalBackdrop').hidden = true; }, 220);
 }
 
-function showFormPanel() {
+function showFormPanel(resetScroll = false) {
     $('previewPanel').hidden = true;
     $('addItemForm').hidden = false;
+    if (resetScroll) formScrollTop = 0;
+    const body = $('addItemForm').querySelector('.modal-body');
+    if (body) body.scrollTop = formScrollTop;
 }
 
 function setFormStatus(kind, message) {
     const status = $('formStatus');
     status.className = `form-status${kind ? ` ${kind}` : ''}${message ? ' show' : ''}`;
     status.textContent = message || '';
+}
+
+function setSubmitLabel() {
+    const label = state.editingId ? '保存修改' : '保存收藏';
+    $('submitBtn').textContent = label;
+    $('previewSaveBtn').textContent = label;
+}
+
+function setSubmitting(busy) {
+    $('submitBtn').disabled = busy;
+    $('previewSaveBtn').disabled = busy;
+    if (busy) {
+        $('submitBtn').textContent = '保存中…';
+        $('previewSaveBtn').textContent = '保存中…';
+    } else {
+        setSubmitLabel();
+    }
+}
+
+/** 出错时统一处理：如果当前停在预览面板，先切回编辑表单，错误信息才看得见 */
+function showFormError(message) {
+    if ($('addItemForm').hidden) showFormPanel();
+    setFormStatus('error', message);
+}
+
+// ---------- 字数统计 & 图标实时预览 ----------
+
+function updateCounters() {
+    const titleCount = $('titleCount');
+    const descCount = $('descCount');
+    if (titleCount) {
+        const len = $('itemTitle').value.length;
+        titleCount.textContent = `${len} / 120`;
+        titleCount.classList.toggle('at-limit', len >= 120);
+    }
+    if (descCount) {
+        const len = $('itemDescription').value.length;
+        descCount.textContent = `${len} / 300`;
+        descCount.classList.toggle('at-limit', len >= 300);
+    }
+}
+
+let iconPreviewSeq = 0; // 每次预览请求自增；过期的图片加载回调直接丢弃
+let iconPreviewTimer = null;
+let iconFetching = false; // 正在抓取站点信息
+
+function setIconHint(kind, message) {
+    const hint = $('iconHint');
+    if (!hint) return;
+    hint.className = `url-hint${kind ? ` ${kind}` : ''}`;
+    hint.textContent = message || '';
+}
+
+function setIconPreviewTile(kind, content) {
+    const tile = $('iconPreview');
+    if (!tile) return;
+    tile.className = `icon-preview${kind ? ` ${kind}` : ''}`;
+    tile.textContent = '';
+    if (content instanceof Node) tile.appendChild(content);
+    else tile.textContent = content;
+}
+
+/**
+ * 图标预览：抓取或手填图标后立即看到实际效果。
+ *   空           → 默认 🎯（虚线框表示未设置）
+ *   emoji / 文字 → 直接显示，与卡片渲染保持一致
+ *   http(s) / data:image → 真实加载图片；加载中显示 …，失败给出红色提示，
+ *   避免保存后才发现是裂图。
+ */
+function updateIconPreview() {
+    if (!$('iconPreview')) return;
+    const raw = $('itemIcon').value.trim();
+    const seq = ++iconPreviewSeq;
+
+    if (!raw) {
+        if (iconFetching) {
+            setIconPreviewTile('is-loading', '…');
+            setIconHint('fetching', '正在抓取站点图标…');
+        } else {
+            setIconPreviewTile('is-default', '🎯');
+            setIconHint('', '留空使用默认 🎯');
+        }
+        return;
+    }
+
+    if (!/^(https?:\/\/|data:image\/)/i.test(raw)) {
+        setIconPreviewTile('', raw);
+        setIconHint('', '');
+        return;
+    }
+
+    const img = new Image();
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    setIconPreviewTile('is-loading', '…');
+    setIconHint('fetching', '正在加载图标…');
+    img.onload = () => {
+        if (seq !== iconPreviewSeq) return; // 图标已经又改过了
+        setIconPreviewTile('', img);
+        setIconHint('success', '图标已加载');
+    };
+    img.onerror = () => {
+        if (seq !== iconPreviewSeq) return;
+        setIconPreviewTile('is-error', '!');
+        setIconHint('error', '图片无法加载，请检查图标地址');
+    };
+    img.src = raw;
+}
+
+/** 用户输入图标：图片地址稍作防抖，避免敲到一半的 URL 反复报错/发请求；emoji 立即刷新 */
+function handleIconInput() {
+    clearTimeout(iconPreviewTimer);
+    const raw = $('itemIcon').value.trim();
+    // 图片地址，以及正在敲的协议前缀（h / ht / https: …）都等输入停顿后再判定，
+    // 避免把半截字母先当成文字图标预览；emoji / 中文立即刷新
+    const maybeImage = /^(https?:\/\/|data:image\/)/i.test(raw) ||
+        /^[a-z][a-z0-9+.-]*(:(\/\/?)?)?$/i.test(raw);
+    if (maybeImage) {
+        iconPreviewSeq++; // 作废还在加载中的旧图片回调
+        setIconPreviewTile('is-loading', '…');
+        setIconHint('fetching', '正在加载图标…');
+        iconPreviewTimer = setTimeout(updateIconPreview, 350);
+    } else {
+        updateIconPreview();
+    }
+}
+
+/** 代码改了图标值后立即刷新预览（不等输入防抖） */
+function refreshIconPreview() {
+    clearTimeout(iconPreviewTimer);
+    updateIconPreview();
+}
+
+/** 抓取站点信息期间：只有图标框为空时预览区才显示"抓取中"，已有内容不受影响 */
+function setIconFetching(busy) {
+    iconFetching = busy;
+    if (!$('itemIcon').value.trim()) refreshIconPreview();
+}
+
+function syncFormMeta() {
+    updateCounters();
+    refreshIconPreview();
 }
 
 // ---------- 链接自动填充 / 手动抓取（站点标题 / 描述 / 图标） ----------
@@ -822,10 +973,11 @@ function currentFetchUrl() {
 /**
  * 抓取站点信息并填充。applyMode：
  *   'auto'   只填空字段（新增时自动触发，绝不覆盖已填内容）
- *   'manual' 用户点了 🔄 按钮，按抓取结果明确覆盖
+ *   'manual' 用户点了「抓取信息」按钮，按抓取结果明确覆盖
  */
 async function fetchAndApplySiteInfo(applyMode, inputValue, fetchUrl) {
     setUrlHint('fetching', '🔍 正在获取站点信息…');
+    setIconFetching(true);
     try {
         let password = getPassword();
         let response = await fetch(`/api/preview?url=${encodeURIComponent(fetchUrl)}`, {
@@ -875,6 +1027,7 @@ async function fetchAndApplySiteInfo(applyMode, inputValue, fetchUrl) {
             applied.push('图标');
             setUrlHint('success', `🔄 已按抓取结果覆盖：${applied.join('、')}`);
         }
+        syncFormMeta(); // 可能改动了标题/描述/图标：刷新字数和图标预览
 
         if (applyMode === 'auto' && !state.editingId && !$('itemTags').value.trim()) {
             // 站点信息填好后，标签为空就顺带让 AI 推荐（静默进行，失败不打扰）
@@ -886,6 +1039,8 @@ async function fetchAndApplySiteInfo(applyMode, inputValue, fetchUrl) {
         } else {
             setUrlHint('', ''); // 自动抓取失败不打扰用户，表单照常手填
         }
+    } finally {
+        setIconFetching(false);
     }
 }
 
@@ -1452,35 +1607,51 @@ async function applyBatchChanges() {
 
 function previewItem() {
     const title = $('itemTitle').value.trim();
-    if (!title) {
-        setFormStatus('error', '请先填写标题再预览');
+    const url = $('itemUrl').value.trim();
+    if (!title || !url) {
+        setFormStatus('error', '请先填写标题和链接再预览');
         return;
     }
+    if (!isSafeUrl(url)) {
+        setFormStatus('error', '链接需要以 http:// 或 https:// 开头');
+        return;
+    }
+    setFormStatus('');
 
     const icon = $('itemIcon').value.trim() || '🎯';
     const description = $('itemDescription').value.trim();
-    const tags = $('itemTags').value.split(',').map((t) => t.trim()).filter(Boolean);
+    const tags = parseTagInput($('itemTags').value);
     const content = $('itemContent').value.trim();
+    const hidden = $('itemHidden').checked;
+    const domain = domainOf(url);
 
     $('previewBody').innerHTML = `
         <div class="preview-card">
-            <article class="card">
+            <article class="card${hidden ? ' is-hidden' : ''}">
                 <div class="card-head">
                     <span class="card-icon">${iconHtml(icon, title)}</span>
                     <h3 class="card-title">${escapeHtml(title)}</h3>
                 </div>
                 ${description ? `<p class="card-desc">${escapeHtml(description)}</p>` : ''}
                 <div class="card-foot">
-                    <div class="card-tags">${tags.map((t) => `<span class="mini-tag">${escapeHtml(t)}</span>`).join('')}</div>
+                    <div class="card-tags">
+                        ${hidden ? '<span class="hidden-badge">已隐藏</span>' : ''}
+                        ${tags.map((t) => `<span class="mini-tag">${escapeHtml(t)}</span>`).join('')}
+                        ${domain ? `<span class="card-domain">${escapeHtml(domain)}</span>` : ''}
+                    </div>
                 </div>
             </article>
-            <div class="md" style="margin-top: 12px;">
-                ${content ? parseMarkdown(content) : '<p><em>（未填写详细内容）</em></p>'}
-            </div>
+            ${content
+                ? `<div class="preview-detail-label">详细内容</div><div class="md">${parseMarkdown(content)}</div>`
+                : '<p class="preview-empty">（未填写详细内容）</p>'}
         </div>`;
 
+    const formBody = $('addItemForm').querySelector('.modal-body');
+    formScrollTop = formBody ? formBody.scrollTop : 0;
     $('addItemForm').hidden = true;
     $('previewPanel').hidden = false;
+    const previewBody = $('previewPanel').querySelector('.modal-body');
+    if (previewBody) previewBody.scrollTop = 0;
 }
 
 async function handleFormSubmit(e) {
@@ -1495,18 +1666,17 @@ async function handleFormSubmit(e) {
     const hidden = $('itemHidden').checked;
 
     if (!title || !url) {
-        setFormStatus('error', '请填写标题和链接');
+        showFormError('请填写标题和链接');
         return;
     }
 
-    const submitBtn = $('submitBtn');
-    submitBtn.disabled = true;
+    setSubmitting(true);
     setFormStatus('info', '保存中…');
 
     // 密码不放表单里：没解锁会自动弹解锁框（验证通过存本机，之后免输）
     let password = await ensurePassword(state.editingId ? '编辑收藏' : '新增收藏');
     if (!password) {
-        submitBtn.disabled = false;
+        setSubmitting(false);
         setFormStatus('');
         return;
     }
@@ -1562,7 +1732,7 @@ async function handleFormSubmit(e) {
             if (status === 403 && attempt === 0) {
                 // 密码在后台被改过：解锁框里重输一次，自动重试提交
                 clearPassword();
-                setFormStatus('error', '管理密码已失效，请在弹窗中重新输入');
+                showFormError('管理密码已失效，请在弹窗中重新输入');
                 password = await requestPassword('重新解锁');
                 if (password) {
                     setFormStatus('info', '保存中…');
@@ -1575,24 +1745,24 @@ async function handleFormSubmit(e) {
 
         switch (status) {
             case 400:
-                setFormStatus('error', (body && body.error) || '提交内容未通过校验');
+                showFormError((body && body.error) || '提交内容未通过校验');
                 break;
             case 404:
-                setFormStatus('error', '这条收藏已被删除，刷新页面看看');
+                showFormError('这条收藏已被删除，刷新页面看看');
                 break;
             case 409:
-                setFormStatus('error', '这条链接已经收藏过了');
+                showFormError('这条链接已经收藏过了');
                 break;
             case 503:
-                setFormStatus('error', '服务端还没设置 FAV_PASSWORD，写入已停用（见 SETUP.md 第 5 步）');
+                showFormError('服务端还没设置 FAV_PASSWORD，写入已停用（见 SETUP.md 第 5 步）');
                 break;
             default:
-                setFormStatus('error', (body && body.error) || `提交失败（${status}）`);
+                showFormError((body && body.error) || `提交失败（${status}）`);
         }
     } catch (err) {
-        setFormStatus('error', `网络错误：${err && err.message ? err.message : '请稍后再试'}`);
+        showFormError(`网络错误：${err && err.message ? err.message : '请稍后再试'}`);
     } finally {
-        submitBtn.disabled = false;
+        setSubmitting(false);
     }
 }
 
@@ -1848,11 +2018,21 @@ function bindEvents() {
         if (!password) return;
         openModal();
     });
-    // 关闭只走 ✕ / 取消 / Escape —— 点到面板外面不关闭，防止输入内容误丢
+    // 字数统计 + 图标实时预览（手填图标 / 自动抓取都会更新预览）
+    $('itemTitle').addEventListener('input', updateCounters);
+    $('itemDescription').addEventListener('input', updateCounters);
+    $('itemIcon').addEventListener('input', handleIconInput);
+
+    // 关闭只走 ✕ / 取消 / 返回 / Escape —— 点到面板外面不关闭，防止输入内容误丢
     $('modalCloseBtn').addEventListener('click', closeModal);
     $('cancelBtn').addEventListener('click', closeModal);
+    $('previewCancelBtn').addEventListener('click', closeModal);
     $('previewBtn').addEventListener('click', previewItem);
-    $('previewBackBtn').addEventListener('click', showFormPanel);
+    $('previewBackBtn').addEventListener('click', () => showFormPanel());
+    $('previewSaveBtn').addEventListener('click', () => {
+        if ($('previewSaveBtn').disabled) return;
+        $('addItemForm').requestSubmit(); // 在预览里直接保存，校验与错误提示同表单提交
+    });
     $('addItemForm').addEventListener('submit', handleFormSubmit);
 
     // 重试

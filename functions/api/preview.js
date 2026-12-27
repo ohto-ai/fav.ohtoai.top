@@ -12,6 +12,9 @@ import { fail, ok, requireWriteAuth } from '../_lib.js';
 
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_BYTES = 262144; // 元信息都在 <head> 里，读 256KB 足够
+// 与 _lib.js 的 validateIcon 上限保持一致：超长的图标直接不采用，绝不截断
+const MAX_ICON_URL_LENGTH = 2048;
+const MAX_DATA_ICON_LENGTH = 4096;
 
 const REQUEST_HEADERS = {
   // 部分站点会拒绝无 UA / 陌生 UA 的请求；带上浏览器样式 UA + Referer 提高命中率
@@ -68,7 +71,7 @@ export async function onRequestGet(context) {
   return ok({
     title: title.slice(0, 120),
     description: description.slice(0, 300),
-    icon: icon.slice(0, 512),
+    icon,
   });
 }
 
@@ -265,18 +268,27 @@ function parseIconSize(tag) {
 async function resolveIcon(candidates, pageUrl, ogImage) {
   const tried = [];
   for (const href of candidates.slice(0, 4)) {
-    if (/^data:image\//i.test(href)) return href; // 自包含，无需网络验证
+    if (/^data:image\//i.test(href)) {
+      // 自包含，无需网络验证；过长的（比如超大 base64 图）跳过，交给后续候选/兜底
+      if (href.length <= MAX_DATA_ICON_LENGTH) return href;
+      tried.push(href);
+      continue;
+    }
+    if (href.length > MAX_ICON_URL_LENGTH) {
+      tried.push(href);
+      continue;
+    }
     if (await urlLooksLikeImage(href)) return href;
     tried.push(href);
   }
   try {
     const fallback = new URL('/favicon.ico', pageUrl).href;
-    if (!tried.includes(fallback) && (await urlLooksLikeImage(fallback))) {
+    if (fallback.length <= MAX_ICON_URL_LENGTH && !tried.includes(fallback) && (await urlLooksLikeImage(fallback))) {
       return fallback;
     }
     if (ogImage) {
       const og = new URL(ogImage, pageUrl).href;
-      if (!tried.includes(og) && og !== fallback && (await urlLooksLikeImage(og))) {
+      if (og.length <= MAX_ICON_URL_LENGTH && !tried.includes(og) && og !== fallback && (await urlLooksLikeImage(og))) {
         return og;
       }
     }

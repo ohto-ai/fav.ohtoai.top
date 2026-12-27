@@ -19,7 +19,8 @@ const LIMITS = {
   title: 120,
   url: 2048,
   icon: 64,
-  iconUrl: 512,
+  iconUrl: 2048,
+  iconDataUri: 4096, // 内联 SVG / base64 图标的 data URI 往往有几百到几千字符
   description: 300,
   tagCount: 20,
   tagLength: 30,
@@ -95,11 +96,17 @@ function validateUrl(raw) {
 function validateIcon(raw) {
   const icon = String(raw || '').trim();
   if (!icon) return { value: DEFAULT_ICON };
-  if (/^(https?:\/\/|data:image\/)/i.test(icon)) {
+  if (/^data:image\//i.test(icon)) {
+    if (icon.length > LIMITS.iconDataUri) {
+      return { error: `图标 data URI 过长（最多 ${LIMITS.iconDataUri} 字符）` };
+    }
+    return { value: icon };
+  }
+  if (/^https?:\/\//i.test(icon)) {
     if (icon.length > LIMITS.iconUrl) return { error: `图标 URL 过长（最多 ${LIMITS.iconUrl} 字符）` };
     return { value: icon };
   }
-  if (icon.length > LIMITS.icon) return { error: `图标过长（应为 emoji，或不超过 ${LIMITS.icon} 字符的图片 URL）` };
+  if (icon.length > LIMITS.icon) return { error: `图标过长（应为 emoji，或图片 URL / data URI）` };
   return { value: icon };
 }
 

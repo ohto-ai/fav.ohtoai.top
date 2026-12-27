@@ -11,7 +11,7 @@
     <!-- 改了 styles.css / app.js 之后，把下面的 v= 版本号 +1：
          浏览器和边缘缓存按完整 URL（含查询串）缓存，版本一变就会拉新文件，
          部署后普通刷新即生效，不需要用户强刷 -->
-    <link rel="stylesheet" href="styles.css?v=20261227-2">
+    <link rel="stylesheet" href="styles.css?v=20261227-3">
 </head>
 <body>
     <!-- 顶栏 -->
@@ -114,82 +114,113 @@
     <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
     <aside class="drawer" id="drawer" aria-hidden="true"></aside>
 
-    <!-- 新增收藏模态框 -->
+    <!-- 新增 / 编辑收藏模态框 -->
     <div class="modal-backdrop" id="modalBackdrop" hidden>
         <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
             <header class="modal-head">
                 <h2 id="modalTitle">新增收藏</h2>
                 <button class="icon-btn" id="modalCloseBtn" aria-label="关闭">✕</button>
             </header>
-            <div class="modal-body">
-                <form id="addItemForm">
-                    <div class="form-row">
-                        <div class="form-group">
+
+            <form id="addItemForm" class="modal-form">
+                <div class="modal-body form-body">
+                    <!-- 链接放最上方：先贴链接，自动抓取标题 / 描述 / 图标，再按顺序补充其余字段 -->
+                    <div class="form-group">
+                        <label for="itemUrl">链接 <span class="req">*</span></label>
+                        <div class="url-field">
+                            <input type="url" id="itemUrl" required maxlength="2048" placeholder="粘贴链接，如 https://example.com" autocomplete="off" spellcheck="false">
+                            <button type="button" class="url-fetch-btn" id="siteInfoBtn" title="按当前链接抓取站点信息，覆盖标题 / 描述 / 图标">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.35 5.65"/><path d="M20 4v7h-7"/></svg>
+                                <span>抓取信息</span>
+                            </button>
+                        </div>
+                        <p class="url-hint" id="urlFetchHint"></p>
+                    </div>
+
+                    <div class="form-group">
+                        <div class="label-row">
                             <label for="itemTitle">标题 <span class="req">*</span></label>
-                            <input type="text" id="itemTitle" required maxlength="120" placeholder="给这个收藏起个名字">
+                            <span class="char-count" id="titleCount">0 / 120</span>
                         </div>
+                        <input type="text" id="itemTitle" required maxlength="120" placeholder="给这个收藏起个名字">
                     </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <div class="label-row">
-                                <label for="itemUrl">链接 <span class="req">*</span></label>
-                                <button type="button" class="text-btn" id="siteInfoBtn" title="按当前链接重新抓取站点信息，覆盖标题/描述/图标">↻ 抓取站点信息</button>
-                            </div>
-                            <input type="url" id="itemUrl" required maxlength="2048" placeholder="https://example.com">
-                            <p class="url-hint" id="urlFetchHint"></p>
+
+                    <div class="form-group">
+                        <div class="label-row">
+                            <label for="itemDescription">描述</label>
+                            <span class="char-count" id="descCount">0 / 300</span>
                         </div>
+                        <textarea id="itemDescription" maxlength="300" placeholder="一句话介绍，显示在卡片上" rows="2"></textarea>
                     </div>
+
                     <div class="form-cols">
                         <div class="form-group">
                             <label for="itemIcon">图标</label>
-                            <input type="text" id="itemIcon" maxlength="512" placeholder="留空用默认 🎯">
+                            <div class="icon-field">
+                                <span class="icon-preview is-default" id="iconPreview" title="图标预览" aria-hidden="true">🎯</span>
+                                <div class="icon-field-main">
+                                    <input type="text" id="itemIcon" maxlength="4096" placeholder="emoji 或图片链接" autocomplete="off" spellcheck="false">
+                                    <p class="url-hint" id="iconHint">留空使用默认 🎯</p>
+                                </div>
+                            </div>
                         </div>
                         <div class="form-group">
                             <div class="label-row">
                                 <label for="itemTags">标签</label>
-                                <button type="button" class="text-btn" id="suggestTagsBtn" title="用 AI 根据标题/描述/链接推荐标签">✨ AI 推荐标签</button>
+                                <button type="button" class="text-btn" id="suggestTagsBtn" title="用 AI 根据标题 / 描述 / 链接推荐标签">✨ AI 推荐标签</button>
                             </div>
-                            <input type="text" id="itemTags" placeholder="用逗号分隔，如：工具, 开发">
+                            <input type="text" id="itemTags" placeholder="用逗号分隔，如：工具, 开发" autocomplete="off">
                             <p class="url-hint" id="tagsHint"></p>
                         </div>
                     </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label for="itemDescription">描述</label>
-                            <textarea id="itemDescription" maxlength="300" placeholder="一句话介绍，显示在卡片上" rows="2"></textarea>
-                        </div>
-                    </div>
-                    <div class="form-row">
-                        <label class="check-row" for="itemHidden">
-                            <input type="checkbox" id="itemHidden">
-                            <span class="check-text">
-                                <span class="check-title">隐藏这条收藏</span>
-                                <span class="check-hint">默认不显示在列表中；在网址后加上 <code>?hidden=1</code> 时才可见</span>
-                            </span>
-                        </label>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group">
+
+                    <div class="form-group">
+                        <div class="label-row">
                             <label for="itemContent">详细内容</label>
-                            <textarea id="itemContent" maxlength="20000" placeholder="Markdown 语法，支持标题、列表、代码块等" rows="6"></textarea>
+                            <span class="label-meta">Markdown</span>
                         </div>
+                        <textarea id="itemContent" maxlength="20000" placeholder="支持 Markdown：标题、列表、代码块、链接等" rows="5"></textarea>
                     </div>
-                    <div class="form-status" id="formStatus"></div>
-                    <footer class="modal-foot">
-                        <button type="button" class="btn btn-ghost" id="previewBtn">预览</button>
-                        <div class="modal-foot-right">
-                            <button type="button" class="btn btn-secondary" id="cancelBtn">取消</button>
-                            <button type="submit" class="btn btn-primary" id="submitBtn">保存收藏</button>
-                        </div>
-                    </footer>
-                </form>
-                <div class="preview-panel" id="previewPanel" hidden>
+
+                    <label class="check-row" for="itemHidden">
+                        <input type="checkbox" id="itemHidden">
+                        <span class="check-text">
+                            <span class="check-title">隐藏这条收藏</span>
+                            <span class="check-hint">默认不显示在列表中；在网址后加上 <code>?hidden=1</code> 时才可见</span>
+                        </span>
+                    </label>
+                </div>
+                <div class="form-status" id="formStatus"></div>
+                <footer class="modal-foot">
+                    <button type="button" class="btn btn-ghost" id="previewBtn">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+                        <span>预览</span>
+                    </button>
+                    <div class="modal-foot-right">
+                        <button type="button" class="btn btn-secondary" id="cancelBtn">取消</button>
+                        <button type="submit" class="btn btn-primary" id="submitBtn">保存收藏</button>
+                    </div>
+                </footer>
+            </form>
+
+            <div class="preview-panel" id="previewPanel" hidden>
+                <div class="modal-body preview-body">
                     <div class="preview-head">
                         <h3>预览效果</h3>
-                        <button class="text-btn" id="previewBackBtn">返回编辑</button>
+                        <span class="label-meta">保存前确认一下</span>
                     </div>
                     <div id="previewBody"></div>
                 </div>
+                <footer class="modal-foot">
+                    <button type="button" class="btn btn-ghost" id="previewBackBtn">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+                        <span>返回编辑</span>
+                    </button>
+                    <div class="modal-foot-right">
+                        <button type="button" class="btn btn-secondary" id="previewCancelBtn">取消</button>
+                        <button type="button" class="btn btn-primary" id="previewSaveBtn">保存收藏</button>
+                    </div>
+                </footer>
             </div>
         </div>
     </div>
@@ -294,6 +325,6 @@
 
     <div class="toast" id="toast" role="status" hidden></div>
 
-    <script src="app.js?v=20261227-3" data-cfasync="false"></script>
+    <script src="app.js?v=20261227-4" data-cfasync="false"></script>
 </body>
 </html>
