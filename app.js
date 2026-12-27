@@ -394,7 +394,10 @@ function renderSidebar() {
     });
 
     const nav = $('tagNav');
-    const tags = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, 'zh'));
+    // 按使用次数从多到少排（常用的标签排前面），次数相同再按拼音
+    const tags = Array.from(counts.keys()).sort((a, b) =>
+        (counts.get(b) - counts.get(a)) || a.localeCompare(b, 'zh')
+    );
 
     const hasFilter = state.selectedTags.size > 0 || state.search.trim() !== '';
     $('tagClearBtn').hidden = !hasFilter;
