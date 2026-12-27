@@ -52,6 +52,8 @@ Dashboard → Workers & Pages → Create → Pages → **Connect to Git**：
 
 确认方法：Settings → Bindings 里能看到 `DB → D1 → fav`。
 
+> **Workers AI（AI 推荐标签）**：`wrangler.toml` 已包含 `[ai] binding = "AI"`，项目名一致时自动生效；部署后 Settings → Bindings 里应能看到 `AI → Workers AI`。没有它时 `/api/suggest-tags` 返回 503，其余功能不受影响。Workers AI 免费额度为每天 10,000 Neurons（一次标签推荐实测约 1.5–2 Neurons）。
+
 ## 5. 设置管理密码（FAV_PASSWORD）
 
 ```bash
@@ -115,6 +117,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST https://fav.ohtoai.top/api/favo
 ## 日常使用
 
 - **新增**：网站右上角「＋ 新增收藏」→ 粘贴链接后自动抓取标题/描述/图标（仅字段全空时自动；改链接后点「🔄 抓取站点信息」手动刷新覆盖）→ 提交，即时生效
+- **AI 推荐标签**：新增时抓取站点信息后，标签为空会自动调用 Workers AI 推荐；也可点标签栏的「✨ AI 推荐标签」手动补充（只追加缺少的标签，不覆盖已填内容）
 - **编辑 / 删除**：点开任意卡片的详情抽屉 → 「编辑」或「删除」（删除需两步确认）
 - **隐藏**：新增/编辑表单里勾选「隐藏这条收藏」，或在详情抽屉点「隐藏 / 取消隐藏」；隐藏条目默认不显示，页面 URL 加上 `?hidden=1` 时才出现
 - **密码**：表单里没有密码框；点「＋ 新增收藏」「✎ 编辑」或顶栏 🔒 时，没解锁会自动弹出解锁框，验证一次后保存在浏览器 localStorage；换设备/换浏览器需重新解锁；后台改密码后浏览器存着旧值会 403 并自动弹解锁框重输

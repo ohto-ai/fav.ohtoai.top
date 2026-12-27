@@ -32,3 +32,8 @@ database_name = "ohtoai-apps-db"
 database_id = "dc1b92f4-ef6f-48cd-a189-0dbdac4998a1"
 migrations_dir = "migrations"
 migrations_table = "fav_migrations"
+
+# Workers AI：AI 推荐标签（/api/suggest-tags），按 Neurons 计费（免费额度每天 10,000）
+# 项目名与 name 一致时自动生效；否则到 Pages 项目 Settings → Bindings 手动添加 Workers AI → 变量名 AI
+[ai]
+binding = "AI"

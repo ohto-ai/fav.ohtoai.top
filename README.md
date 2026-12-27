@@ -18,6 +18,7 @@
 - ✂️ **编辑 / 删除** - 详情抽屉里直接改；删除有两步确认
 - 🖼️ **网站图标** - 根目录 `favicon.svg`，同时用作顶栏品牌标识
 - 🤖 **链接自动填充** - 新增时粘贴链接自动抓取标题/描述/图标（仅字段全空时触发，绝不覆盖手填内容）；改链接后用 🔄 按钮手动刷新覆盖；图标支持 data URI emoji favicon、apple-touch-icon 择优，并逐个验证有效后才采用
+- ✨ **AI 推荐标签** - 新增时抓取站点信息后，标签为空会自动用 Cloudflare Workers AI（按 Neurons 计费）推荐 3–5 个中文标签；也可点表单里的「✨ AI 推荐标签」手动补充。优先复用已有标签词表，只给建议、不覆盖手填内容
 - 🔑 **密码保护写入** - 管理密码存 Cloudflare Secret，表单里没有密码框；点「新增 / 编辑」或顶栏 🔒 时按需弹出解锁框，验证一次存本机 localStorage
 - 🚀 **零依赖前端** - 无框架、无构建步骤
 
@@ -46,6 +47,7 @@ Cloudflare Pages
 | PUT | `/api/favorites/:id` | ohtoai SSO 管理 Cookie | 全量更新，body 同 POST（`hidden` 省略视为 `false`），返回更新后的完整记录 |
 | DELETE | `/api/favorites/:id` | 密码 | 删除单条 |
 | GET | `/api/preview?url=` | 密码 | 抓取目标站点的标题/描述/图标，供表单自动填充。只读 `<head>` 附近字节、自动识别 gbk 等编码、拒绝内网地址、8 秒超时 |
+| POST | `/api/suggest-tags` | ohtoai SSO 管理 Cookie | AI 推荐标签。JSON body：`{title, url, description?, content?}`，结合已有标签词表让 Workers AI 返回 3–5 个标签 `{tags: [...]}`；只返回建议、不写库 |
 | GET | `/api/auth` | 密码 | 校验管理密码（前端「解锁管理」用），正确返回 200 |
 
 响应统一为 `{success, data}` 或 `{success: false, error}`。错误码：
@@ -57,8 +59,9 @@ Cloudflare Pages
 | 404 | 收藏不存在（可能已被删除） |
 | 409 | 该链接已收藏过（url 唯一索引） |
 | 500 | 数据库写入失败 |
-| 502/504 | 抓取目标站点失败/超时 |
+| 502/504 | 抓取目标站点失败/超时；AI 推荐失败或没有返回可用标签（`/api/suggest-tags`） |
 | 503 | 服务端未设置 `FAV_PASSWORD`（fail closed，不会静默放开写入） |
+| 503 | 服务端未配置 Workers AI 绑定（`/api/suggest-tags`） |
 
 服务端校验规则：`title` 必填 ≤120 字；`url` 必填、合法 http(s) URL ≤2048 字；`icon` 可选（emoji 或图片 URL）；`description` ≤300 字；`tags` 可选，数组或逗号分隔，≤20 个；`content` 可选 Markdown ≤20000 字；`hidden` 可选布尔值（默认 `false`）。
 
@@ -101,7 +104,8 @@ npm run dev                     # http://localhost:8788
 
 完整步骤（创建 D1、绑定、设密码、自定义域名）见 **[SETUP.md](SETUP.md)**。核心配置：
 
-- `wrangler.toml`：Pages 项目名须与 `name` 一致，D1 绑定自动生效
+- `wrangler.toml`：Pages 项目名须与 `name` 一致，D1 / Workers AI 绑定自动生效
+- `[ai] binding = "AI"`：Workers AI 绑定，供 `/api/suggest-tags` 使用，按 Neurons 计费（Free 每天 10,000 Neurons 免费，一次标签推荐实测约 1.5–2 Neurons）。项目名不一致时到 Pages 项目 Settings → Bindings 手动添加 Workers AI，变量名 `AI`；没绑定只会让 AI 推荐返回 503，其余功能不受影响。本地 `npm run dev` 调用 AI 也走真实账户、消耗 Neurons（需先 `npx wrangler login`）
 - `FAV_PASSWORD`：Cloudflare Secret，写入接口的密码
 - `migrations/0001_init.sql`：建表 SQL，也可在 D1 控制台直接粘贴执行
 - `migrations/0002_hidden.sql`：隐藏字段迁移，部署新版本前先执行 `npm run db:migrate:remote`
@@ -140,7 +144,8 @@ npm run dev
 ├── styles.css               # 样式（直角设计系统 + CSS 变量主题）
 ├── app.js                   # 前端逻辑（拉取/渲染/提交/XSS 转义）
 ├── functions/
-│   └── api/favorites.js     # Pages Functions：GET 列表 + POST 新增
+│   ├── api/favorites.js     # Pages Functions：GET 列表 + POST 新增
+│   └── api/suggest-tags.js  # AI 推荐标签（Workers AI）
 ├── migrations/
 │   ├── 0001_init.sql        # 建表 SQL
 │   ├── 0002_hidden.sql      # hidden 字段（隐藏开关）

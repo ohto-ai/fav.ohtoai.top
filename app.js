@@ -747,6 +747,8 @@ function openModal(item = null) {
     $('modalTitle').textContent = item ? '编辑收藏' : '新增收藏';
     $('submitBtn').textContent = item ? '保存修改' : '保存收藏';
     setUrlHint('', '');
+    setTagsHint('', '');
+    resetTagSuggestState();
     setFormStatus('');
     showFormPanel();
 
@@ -779,6 +781,7 @@ function openModal(item = null) {
 
 function closeModal() {
     state.editingId = null;
+    resetTagSuggestState();
     document.body.classList.remove('modal-open');
     setTimeout(() => { $('modalBackdrop').hidden = true; }, 220);
 }
@@ -869,6 +872,11 @@ async function fetchAndApplySiteInfo(applyMode, inputValue, fetchUrl) {
             applied.push('图标');
             setUrlHint('success', `🔄 已按抓取结果覆盖：${applied.join('、')}`);
         }
+
+        if (applyMode === 'auto' && !state.editingId && !$('itemTags').value.trim()) {
+            // 站点信息填好后，标签为空就顺带让 AI 推荐（静默进行，失败不打扰）
+            suggestTags('auto');
+        }
     } catch {
         if (applyMode === 'manual') {
             setUrlHint('error', '网络错误，刷新失败');
@@ -915,6 +923,115 @@ async function refreshFromSiteInfo() {
         await fetchAndApplySiteInfo('manual', cur.inputValue, cur.fetchUrl);
     } finally {
         $('siteInfoBtn').disabled = false;
+    }
+}
+
+// ---------- AI 推荐标签（Workers AI，按 Neurons 计费） ----------
+
+const TAGS_API_URL = '/api/suggest-tags';
+const MAX_TAGS_FIELD = 20; // 与后端 LIMITS.tagCount 保持一致
+let tagsRequestId = 0; // 每次请求 / 开关弹窗自增；过期的响应直接丢弃
+let tagsSuggesting = false;
+
+function setTagsHint(kind, message) {
+    const hint = $('tagsHint');
+    if (!hint) return;
+    hint.className = `url-hint${kind ? ` ${kind}` : ''}`;
+    hint.textContent = message || '';
+}
+
+function resetTagSuggestState() {
+    tagsRequestId++;
+    tagsSuggesting = false;
+    const btn = $('suggestTagsBtn');
+    if (btn) btn.disabled = false;
+}
+
+/** 自动模式下出错不打扰用户；手动模式给出红色提示 */
+function showSuggestFailure(mode, message) {
+    if (mode === 'manual') setTagsHint(message ? 'error' : '', message || '');
+    else setTagsHint('', '');
+}
+
+/**
+ * 请求 AI 推荐标签并填入表单。
+ *   'auto'   抓取站点信息后、标签为空时自动调用：只填空标签，失败静默
+ *   'manual' 用户点「✨ AI 推荐标签」：把缺少的推荐词追加到现有标签
+ */
+async function suggestTags(mode) {
+    if (tagsSuggesting) return;
+    if (mode === 'auto' && $('itemTags').value.trim()) return;
+
+    const title = $('itemTitle').value.trim();
+    const url = $('itemUrl').value.trim();
+    const description = $('itemDescription').value.trim();
+    const content = $('itemContent').value.trim();
+
+    if (mode === 'manual' && !title && !url && !description) {
+        setTagsHint('error', '先填写标题、链接或描述再推荐标签');
+        return;
+    }
+
+    const requestId = ++tagsRequestId;
+    tagsSuggesting = true;
+    const btn = $('suggestTagsBtn');
+    if (btn) btn.disabled = true;
+    setTagsHint('fetching', '✨ 正在用 AI 推荐标签…');
+
+    const snapshot = [title, url, description].join('\n');
+
+    try {
+        const response = await fetch(TAGS_API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title, url, description, content })
+        });
+        const body = await response.json().catch(() => null);
+
+        if (requestId !== tagsRequestId) return; // 弹窗已关闭 / 有更新的请求
+        // 请求期间标题、链接或描述变了：推荐结果可能对不上，丢弃
+        const now = [$('itemTitle').value.trim(), $('itemUrl').value.trim(), $('itemDescription').value.trim()].join('\n');
+        if (now !== snapshot) {
+            setTagsHint('', '');
+            return;
+        }
+
+        if (!response.ok || !body || !body.success || !body.data || !Array.isArray(body.data.tags)) {
+            showSuggestFailure(mode, (body && body.error) || `AI 推荐失败（${response.status}）`);
+            return;
+        }
+
+        const suggested = body.data.tags.map((t) => String(t).trim()).filter(Boolean);
+        const current = $('itemTags').value.split(',').map((t) => t.trim()).filter(Boolean);
+        if (mode === 'auto' && current.length) {
+            setTagsHint('', ''); // 自动模式只补空标签，用户已经填了就不动
+            return;
+        }
+
+        const added = [];
+        for (const tag of suggested) {
+            if (current.length >= MAX_TAGS_FIELD) break;
+            if (current.includes(tag)) continue;
+            current.push(tag);
+            added.push(tag);
+        }
+        if (!added.length) {
+            if (mode === 'manual') {
+                setTagsHint(suggested.length ? 'success' : '', suggested.length ? '✨ AI 推荐的标签都已填写' : '');
+            } else {
+                setTagsHint('', '');
+            }
+            return;
+        }
+        $('itemTags').value = current.join(', ');
+        setTagsHint('success', `✨ AI 推荐标签：${suggested.join('、')}（可自由修改）`);
+    } catch {
+        showSuggestFailure(mode, '网络错误，AI 推荐失败');
+    } finally {
+        if (requestId === tagsRequestId) {
+            tagsSuggesting = false;
+            if (btn) btn.disabled = false;
+        }
     }
 }
 
@@ -1140,6 +1257,9 @@ function bindEvents() {
 
     // 手动抓取按钮：按抓取结果覆盖标题/描述/图标
     $('siteInfoBtn').addEventListener('click', refreshFromSiteInfo);
+
+    // AI 推荐标签（手动触发：合并缺少的推荐词）
+    $('suggestTagsBtn').addEventListener('click', () => suggestTags('manual'));
 
     // 管理解锁对话框（同样不响应点外部，防止误触）
     $('unlockBtn').addEventListener('click', () => requestPassword('解锁管理'));
