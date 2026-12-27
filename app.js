@@ -1035,6 +1035,418 @@ async function suggestTags(mode) {
     }
 }
 
+// ---------- 批量 AI 重打标签 ----------
+// 流程：勾选收藏 → 并发调用 /api/suggest-tags（每次一条，按 id 读库）→
+// 逐条预览、可改标签 → 用现有 PUT /api/favorites/:id 批量写回。
+
+const BATCH_CONCURRENCY = 3; // AI 推荐并发（文本生成限速 300 次/分钟）
+const BATCH_SAVE_CONCURRENCY = 4; // 写回并发
+
+const batchState = {
+    items: [], // 打开时刷新到的全部收藏（含隐藏）
+    selected: new Set(),
+    filter: '',
+    keepOld: false,
+    results: [], // { id, title, oldTags, tags, status: pending|ok|error|applied, error, saveError, apply }
+    cancelRequested: false,
+    progressTotal: 0,
+    progressDone: 0,
+    applying: false,
+};
+let batchRunId = 0; // 每次生成 / 关弹窗自增；过期响应直接丢弃
+
+function setBatchStatus(id, kind, message) {
+    const el = $(id);
+    if (!el) return;
+    el.className = `form-status${kind ? ` ${kind}` : ''}${message ? ' show' : ''}`;
+    el.textContent = message || '';
+}
+
+function parseTagInput(value) {
+    const tags = [];
+    for (const raw of String(value || '').split(/[,，]/)) {
+        const tag = raw.trim();
+        if (tag && !tags.includes(tag)) tags.push(tag);
+    }
+    return tags;
+}
+
+function mergeTagList(base, extra) {
+    const out = [];
+    for (const tag of [...base, ...extra]) {
+        const t = String(tag).trim();
+        if (t && !out.includes(t)) out.push(t);
+    }
+    return out.slice(0, MAX_TAGS_FIELD);
+}
+
+async function fetchAllItemsForBatch() {
+    try {
+        const response = await fetch(`${API_URL}?${HIDDEN_PARAM}=1&limit=1000`, {
+            headers: { Accept: 'application/json' }
+        });
+        const payload = await response.json().catch(() => null);
+        if (response.ok && payload && payload.success === true && Array.isArray(payload.data)) {
+            return payload.data;
+        }
+    } catch {
+        // 网络失败时退回当前列表
+    }
+    return state.items.slice();
+}
+
+function batchItemById(id) {
+    return batchState.items.find((it) => it.id === id) ||
+        state.items.find((it) => it.id === id) || null;
+}
+
+function showBatchStep(step) {
+    $('batchSelectStep').hidden = step !== 'select';
+    $('batchProgressStep').hidden = step !== 'progress';
+    $('batchPreviewStep').hidden = step !== 'preview';
+}
+
+async function openBatchModal() {
+    const password = await ensurePassword('批量重打标签');
+    if (!password) return;
+    batchState.items = await fetchAllItemsForBatch();
+    if (!batchState.items.length) {
+        toast('还没有收藏可以处理');
+        return;
+    }
+    batchRunId++;
+    batchState.selected = new Set();
+    batchState.results = [];
+    batchState.filter = '';
+    batchState.keepOld = false;
+    batchState.cancelRequested = false;
+    batchState.applying = false;
+    batchState.progressTotal = 0;
+    batchState.progressDone = 0;
+    $('batchFilterInput').value = '';
+    $('batchKeepOld').checked = false;
+    setBatchStatus('batchStatus', '', '');
+    setBatchStatus('batchApplyStatus', '', '');
+    renderBatchSelect();
+    showBatchStep('select');
+    $('batchBackdrop').hidden = false;
+    requestAnimationFrame(() => document.body.classList.add('batch-open'));
+    setTimeout(() => $('batchFilterInput').focus(), 180);
+}
+
+function closeBatchModal() {
+    if (batchState.applying) return;
+    batchRunId++;
+    batchState.cancelRequested = true;
+    batchState.selected = new Set();
+    batchState.results = [];
+    document.body.classList.remove('batch-open');
+    setTimeout(() => { $('batchBackdrop').hidden = true; }, 220);
+}
+
+function batchVisibleItems() {
+    const filter = batchState.filter.trim().toLowerCase();
+    if (!filter) return batchState.items;
+    return batchState.items.filter((item) =>
+        [item.title || '', item.url || '', ...(item.tags || [])]
+            .some((s) => String(s).toLowerCase().includes(filter))
+    );
+}
+
+function renderBatchSelect() {
+    const visible = batchVisibleItems();
+    $('batchList').innerHTML = visible.length
+        ? visible.map((item) => {
+            const tags = item.tags || [];
+            const checked = batchState.selected.has(item.id) ? ' checked' : '';
+            const tagsHtml = tags.length
+                ? tags.map((t) => `<span class="mini-tag">${escapeHtml(t)}</span>`).join('')
+                : '<span class="batch-no-tags">无标签</span>';
+            return `
+                <label class="check-row batch-item">
+                    <input type="checkbox" data-batch-select="${item.id}"${checked}>
+                    <span class="check-text">
+                        <span class="check-title batch-item-title">${escapeHtml(item.title)}${item.hidden ? ' <span class="hidden-badge">已隐藏</span>' : ''}</span>
+                        <span class="check-hint batch-item-meta">${tagsHtml}</span>
+                    </span>
+                </label>`;
+        }).join('')
+        : '<p class="form-hint">没有匹配的收藏</p>';
+    updateBatchSelectionUi();
+}
+
+function updateBatchSelectionUi() {
+    const count = batchState.selected.size;
+    $('batchSelectInfo').textContent = `共 ${batchState.items.length} 条收藏，已选 ${count} 条`;
+    $('batchCostHint').textContent = count
+        ? `预计消耗约 ${count * 2} Neurons（Workers AI 每天免费 10,000；一次推荐实测约 1.6–2 Neurons）`
+        : '勾选要重新打标签的收藏。AI 只会给出建议，下一步可以逐条预览、修改后再生效。';
+    $('batchStartBtn').disabled = count === 0;
+    $('batchStartBtn').textContent = count ? `✨ 开始生成（${count} 条）` : '✨ 开始生成';
+}
+
+async function startBatchGeneration() {
+    if (!batchState.selected.size) return;
+    batchState.keepOld = $('batchKeepOld').checked;
+    batchState.results = [...batchState.selected].map((id) => {
+        const item = batchItemById(id);
+        return {
+            id,
+            title: item ? item.title : `#${id}`,
+            oldTags: item ? (item.tags || []).slice() : [],
+            tags: [],
+            status: 'pending',
+            error: '',
+            saveError: '',
+            apply: true,
+        };
+    });
+    await runBatchGeneration(batchState.results);
+}
+
+async function runBatchGeneration(rows) {
+    const runId = ++batchRunId;
+    batchState.cancelRequested = false;
+    batchState.progressTotal = rows.length;
+    batchState.progressDone = 0;
+    for (const row of rows) {
+        row.status = 'pending';
+        row.error = '';
+        row.saveError = '';
+    }
+    setBatchStatus('batchStatus', '', '');
+    setBatchStatus('batchApplyStatus', '', '');
+    showBatchStep('progress');
+    updateBatchProgress();
+
+    let cursor = 0;
+    const worker = async () => {
+        while (cursor < rows.length) {
+            if (batchState.cancelRequested || runId !== batchRunId) return;
+            const row = rows[cursor++];
+            try {
+                const response = await fetch(TAGS_API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: row.id })
+                });
+                const body = await response.json().catch(() => null);
+                if (runId !== batchRunId) return;
+                if (response.ok && body && body.success && body.data && Array.isArray(body.data.tags)) {
+                    const suggested = body.data.tags.map((t) => String(t).trim()).filter(Boolean);
+                    row.tags = mergeTagList(batchState.keepOld ? row.oldTags : [], suggested);
+                    row.apply = true;
+                    row.status = 'ok';
+                } else {
+                    row.status = 'error';
+                    row.error = (body && body.error) || `AI 推荐失败（${response.status}）`;
+                    if (response.status === 401 || response.status === 403) {
+                        batchState.cancelRequested = true;
+                    }
+                }
+            } catch {
+                if (runId !== batchRunId) return;
+                row.status = 'error';
+                row.error = '网络错误，AI 推荐失败';
+            } finally {
+                if (runId === batchRunId) {
+                    batchState.progressDone++;
+                    updateBatchProgress();
+                }
+            }
+        }
+    };
+    await Promise.all(
+        Array.from({ length: Math.min(BATCH_CONCURRENCY, rows.length) }, () => worker())
+    );
+    if (runId !== batchRunId) return;
+    showBatchPreview();
+}
+
+function updateBatchProgress() {
+    const total = batchState.progressTotal || 1;
+    const done = batchState.progressDone;
+    const percent = Math.min(100, Math.round((done / total) * 100));
+    $('batchProgressFill').style.width = `${percent}%`;
+    $('batchProgressText').textContent = batchState.cancelRequested
+        ? `正在停止… 已完成 ${done} / ${total}`
+        : `正在生成标签… ${done} / ${total}`;
+    $('batchStopBtn').disabled = batchState.cancelRequested;
+    $('batchStopBtn').textContent = batchState.cancelRequested ? '正在停止…' : '停止并查看已生成';
+}
+
+function showBatchPreview() {
+    const okCount = batchState.results.filter((r) => r.status === 'ok').length;
+    const errorCount = batchState.results.filter((r) => r.status === 'error').length;
+    if (!okCount && !errorCount) {
+        // 一条都没生成（比如立刻点了停止）：回到选择界面
+        showBatchStep('select');
+        renderBatchSelect();
+        setBatchStatus('batchStatus', 'error', '没有生成任何标签，请重试');
+        return;
+    }
+    renderBatchPreview();
+    showBatchStep('preview');
+}
+
+function renderBatchPreview() {
+    const rows = batchState.results.filter((r) => r.status === 'ok' || r.status === 'error');
+    const okCount = rows.filter((r) => r.status === 'ok').length;
+    const errorCount = rows.filter((r) => r.status === 'error').length;
+    const pendingCount = batchState.results.length - rows.length;
+    $('batchPreviewInfo').textContent = `已生成 ${okCount} 条建议` +
+        (errorCount ? `，${errorCount} 条失败` : '') +
+        (pendingCount > 0 ? `，${pendingCount} 条未处理` : '') +
+        '（可修改标签后再应用）';
+
+    const retryBtn = $('batchRetryBtn');
+    if (retryBtn) retryBtn.hidden = errorCount === 0;
+
+    $('batchPreviewList').innerHTML = rows.map((row) => {
+        if (row.status === 'error') {
+            return `
+                <div class="batch-preview-item is-error" data-batch-row="${row.id}">
+                    <div class="batch-preview-head is-static">
+                        <span class="batch-preview-title">${escapeHtml(row.title)}</span>
+                    </div>
+                    <p class="url-hint error">${escapeHtml(row.error || '推荐失败')}</p>
+                </div>`;
+        }
+        const oldHtml = row.oldTags.length
+            ? row.oldTags.map((t) => `<span class="mini-tag">${escapeHtml(t)}</span>`).join('')
+            : '<span class="batch-no-tags">无标签</span>';
+        return `
+            <div class="batch-preview-item" data-batch-row="${row.id}">
+                <label class="batch-preview-head">
+                    <input type="checkbox" data-batch-apply="${row.id}"${row.apply ? ' checked' : ''}>
+                    <span class="batch-preview-title">${escapeHtml(row.title)}</span>
+                </label>
+                <div class="batch-preview-tags">
+                    <span class="batch-old-tags">${oldHtml}</span>
+                    <span class="batch-arrow" aria-hidden="true">→</span>
+                    <input type="text" class="batch-tags-input" data-batch-tags="${row.id}" value="${escapeHtml(row.tags.join(', '))}" placeholder="用逗号分隔，留空表示清空标签">
+                </div>
+                ${row.saveError ? `<p class="url-hint error">${escapeHtml(row.saveError)}</p>` : ''}
+            </div>`;
+    }).join('');
+
+    refreshBatchApplyUi();
+}
+
+function refreshBatchApplyUi() {
+    const checks = [...$('batchPreviewList').querySelectorAll('[data-batch-apply]')];
+    const checkedCount = checks.filter((cb) => cb.checked).length;
+    const okCount = batchState.results.filter((r) => r.status === 'ok').length;
+    const busy = batchState.applying;
+    $('batchApplyBtn').disabled = busy || checkedCount === 0;
+    $('batchApplyBtn').textContent = busy ? '正在保存…' : `应用更改（${checkedCount}）`;
+    $('batchApplyAllBtn').disabled = busy || okCount === 0;
+    $('batchApplyNoneBtn').disabled = busy || okCount === 0;
+    $('batchBackBtn').disabled = busy;
+    $('batchRetryBtn').disabled = busy;
+    $('batchPreviewCancelBtn').disabled = busy;
+}
+
+function setBatchApplyAll(checked) {
+    for (const row of batchState.results) {
+        if (row.status === 'ok') row.apply = checked;
+    }
+    renderBatchPreview();
+}
+
+async function retryBatchFailed() {
+    if (batchState.applying) return;
+    const failed = batchState.results.filter((r) => r.status === 'error');
+    if (!failed.length) return;
+    await runBatchGeneration(failed);
+}
+
+async function applyBatchChanges() {
+    if (batchState.applying) return;
+    const rows = batchState.results.filter((r) => r.status === 'ok' && r.apply);
+    if (!rows.length) {
+        setBatchStatus('batchApplyStatus', 'error', '没有勾选要应用的收藏');
+        return;
+    }
+    for (const row of rows) {
+        if (row.tags.length > MAX_TAGS_FIELD) {
+            setBatchStatus('batchApplyStatus', 'error', `「${row.title}」标签超过 ${MAX_TAGS_FIELD} 个，请先删减`);
+            return;
+        }
+        const tooLong = row.tags.find((t) => t.length > 30);
+        if (tooLong) {
+            setBatchStatus('batchApplyStatus', 'error', `「${row.title}」有标签过长（最多 30 字）：${tooLong}`);
+            return;
+        }
+        if (!batchItemById(row.id)) {
+            setBatchStatus('batchApplyStatus', 'error', `「${row.title}」不存在（可能已被删除），请返回重选`);
+            return;
+        }
+    }
+
+    batchState.applying = true;
+    setBatchStatus('batchApplyStatus', '', '');
+    refreshBatchApplyUi();
+    const password = getPassword();
+
+    let success = 0;
+    let failed = 0;
+    let firstError = '';
+    let cursor = 0;
+    const worker = async () => {
+        while (cursor < rows.length) {
+            const row = rows[cursor++];
+            const item = batchItemById(row.id);
+            row.saveError = '';
+            try {
+                const { status, body } = await createFavorite({
+                    title: item.title,
+                    url: item.url,
+                    icon: item.icon,
+                    description: item.description,
+                    tags: row.tags,
+                    content: item.content || '',
+                    hidden: Boolean(item.hidden)
+                }, password, row.id);
+                if (status === 200 && body && body.success) {
+                    row.status = 'applied';
+                    row.saveError = '';
+                    item.tags = row.tags.slice();
+                    const live = state.items.find((it) => it.id === row.id);
+                    if (live) live.tags = row.tags.slice();
+                    success++;
+                } else {
+                    row.saveError = (body && body.error) || `保存失败（${status}）`;
+                    failed++;
+                    if (!firstError) firstError = row.saveError;
+                }
+            } catch {
+                row.saveError = '网络错误，请稍后再试';
+                failed++;
+                if (!firstError) firstError = row.saveError;
+            }
+        }
+    };
+    await Promise.all(
+        Array.from({ length: Math.min(BATCH_SAVE_CONCURRENCY, rows.length) }, () => worker())
+    );
+    batchState.applying = false;
+
+    if (success > 0) {
+        renderSidebar();
+        applyFilters();
+    }
+    // 勾选的都保存成功就收工；未勾选的（或 AI 失败的）直接跳过，不再弹窗打扰
+    if (!failed) {
+        closeBatchModal();
+        toast(success ? `已更新 ${success} 条收藏的标签` : '没有应用任何更改');
+        if (success > 0) loadFavorites();
+        return;
+    }
+    renderBatchPreview();
+    setBatchStatus('batchApplyStatus', 'error', `已更新 ${success} 条，${failed} 条保存失败：${firstError}`);
+}
+
 function previewItem() {
     const title = $('itemTitle').value.trim();
     if (!title) {
@@ -1261,6 +1673,68 @@ function bindEvents() {
     // AI 推荐标签（手动触发：合并缺少的推荐词）
     $('suggestTagsBtn').addEventListener('click', () => suggestTags('manual'));
 
+    // 批量重打标签
+    $('batchTagsBtn').addEventListener('click', openBatchModal);
+    $('batchCloseBtn').addEventListener('click', closeBatchModal);
+    $('batchCancelBtn').addEventListener('click', closeBatchModal);
+    $('batchPreviewCancelBtn').addEventListener('click', closeBatchModal);
+    $('batchStartBtn').addEventListener('click', startBatchGeneration);
+    $('batchStopBtn').addEventListener('click', () => {
+        batchState.cancelRequested = true;
+        updateBatchProgress();
+    });
+    $('batchBackBtn').addEventListener('click', () => {
+        if (batchState.applying) return;
+        showBatchStep('select');
+        renderBatchSelect();
+    });
+    $('batchRetryBtn').addEventListener('click', retryBatchFailed);
+    $('batchApplyBtn').addEventListener('click', applyBatchChanges);
+    $('batchApplyAllBtn').addEventListener('click', () => setBatchApplyAll(true));
+    $('batchApplyNoneBtn').addEventListener('click', () => setBatchApplyAll(false));
+    $('batchFilterInput').addEventListener('input', () => {
+        batchState.filter = $('batchFilterInput').value;
+        renderBatchSelect();
+    });
+    $('batchSelectAllBtn').addEventListener('click', () => {
+        for (const item of batchVisibleItems()) batchState.selected.add(item.id);
+        renderBatchSelect();
+    });
+    $('batchSelectUntaggedBtn').addEventListener('click', () => {
+        batchState.selected = new Set(
+            batchVisibleItems().filter((item) => !(item.tags || []).length).map((item) => item.id)
+        );
+        renderBatchSelect();
+    });
+    $('batchSelectNoneBtn').addEventListener('click', () => {
+        batchState.selected.clear();
+        renderBatchSelect();
+    });
+    $('batchList').addEventListener('change', (e) => {
+        const cb = e.target.closest('[data-batch-select]');
+        if (!cb) return;
+        const id = Number(cb.dataset.batchSelect);
+        if (cb.checked) batchState.selected.add(id);
+        else batchState.selected.delete(id);
+        updateBatchSelectionUi();
+    });
+    $('batchPreviewList').addEventListener('change', (e) => {
+        const cb = e.target.closest('[data-batch-apply]');
+        if (!cb) return;
+        const row = batchState.results.find((r) => r.id === Number(cb.dataset.batchApply));
+        if (!row) return;
+        row.apply = cb.checked;
+        refreshBatchApplyUi();
+    });
+    $('batchPreviewList').addEventListener('input', (e) => {
+        const input = e.target.closest('[data-batch-tags]');
+        if (!input) return;
+        const row = batchState.results.find((r) => r.id === Number(input.dataset.batchTags));
+        if (!row) return;
+        row.tags = parseTagInput(input.value);
+        row.saveError = '';
+    });
+
     // 管理解锁对话框（同样不响应点外部，防止误触）
     $('unlockBtn').addEventListener('click', () => requestPassword('解锁管理'));
     $('unlockCancelBtn').addEventListener('click', cancelUnlock);
@@ -1386,6 +1860,8 @@ function bindEvents() {
         if (e.key !== 'Escape') return;
         if (document.body.classList.contains('unlock-open')) {
             cancelUnlock();
+        } else if (document.body.classList.contains('batch-open')) {
+            closeBatchModal();
         } else if (document.body.classList.contains('modal-open')) {
             closeModal();
         } else if (document.body.classList.contains('drawer-open')) {

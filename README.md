@@ -19,6 +19,7 @@
 - 🖼️ **网站图标** - 根目录 `favicon.svg`，同时用作顶栏品牌标识
 - 🤖 **链接自动填充** - 新增时粘贴链接自动抓取标题/描述/图标（仅字段全空时触发，绝不覆盖手填内容）；改链接后用 🔄 按钮手动刷新覆盖；图标支持 data URI emoji favicon、apple-touch-icon 择优，并逐个验证有效后才采用
 - ✨ **AI 推荐标签** - 新增时抓取站点信息后，标签为空会自动用 Cloudflare Workers AI（按 Neurons 计费）推荐 3–5 个中文标签；也可点表单里的「✨ AI 推荐标签」手动补充。优先复用已有标签词表，只给建议、不覆盖手填内容
+- 🧹 **批量重打标签** - 顶栏「批量标签」：勾选部分或全部收藏（支持筛选 / 全选 / 仅无标签），并发调用 AI 重新推荐标签；预览阶段可逐条修改、取消勾选，可选「保留原标签（合并）」或直接替换，确认后批量写回。每条约 1.6–2 Neurons
 - 🔑 **密码保护写入** - 管理密码存 Cloudflare Secret，表单里没有密码框；点「新增 / 编辑」或顶栏 🔒 时按需弹出解锁框，验证一次存本机 localStorage
 - 🚀 **零依赖前端** - 无框架、无构建步骤
 
@@ -47,7 +48,7 @@ Cloudflare Pages
 | PUT | `/api/favorites/:id` | ohtoai SSO 管理 Cookie | 全量更新，body 同 POST（`hidden` 省略视为 `false`），返回更新后的完整记录 |
 | DELETE | `/api/favorites/:id` | 密码 | 删除单条 |
 | GET | `/api/preview?url=` | 密码 | 抓取目标站点的标题/描述/图标，供表单自动填充。只读 `<head>` 附近字节、自动识别 gbk 等编码、拒绝内网地址、8 秒超时 |
-| POST | `/api/suggest-tags` | ohtoai SSO 管理 Cookie | AI 推荐标签。JSON body：`{title, url, description?, content?}`，结合已有标签词表让 Workers AI 返回 3–5 个标签 `{tags: [...]}`；只返回建议、不写库 |
+| POST | `/api/suggest-tags` | ohtoai SSO 管理 Cookie | AI 推荐标签。JSON body：`{title, url, description?, content?}`（新增/编辑表单）或 `{id}`（批量重打，由服务端按 id 读库），结合已有标签词表让 Workers AI 返回 3–5 个标签 `{tags: [...]}`；只返回建议、不写库 |
 | GET | `/api/auth` | 密码 | 校验管理密码（前端「解锁管理」用），正确返回 200 |
 
 响应统一为 `{success, data}` 或 `{success: false, error}`。错误码：

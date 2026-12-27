@@ -3,6 +3,7 @@
  *
  * POST 管理员鉴权（ohtoai SSO 管理 Cookie）：根据标题 / 链接 / 描述 / 详细内容，
  * 结合库里已有的标签词表，让模型推荐 3–5 个中文标签。
+ * body 传 {id} 时读取库里该条收藏（批量重打标签用），否则用 body 里的字段。
  * 这里只返回建议、不写库；用户确认后由正常的 POST/PUT /api/favorites 保存。
  *
  * 安全：标题、描述等来自第三方网页（不可信输入），system prompt 要求模型只把它们
@@ -47,10 +48,28 @@ export async function onRequestPost(context) {
   const body = await readJsonBody(request);
   if (!body) return fail(400, '请求体不是合法的 JSON');
 
-  const title = clip(body.title, LIMITS.title);
-  const url = clip(body.url, LIMITS.url);
-  const description = clip(body.description, LIMITS.description);
-  const content = clip(body.content, LIMITS.content);
+  // 传 {id} 时由服务端按库里已存的内容推荐（批量重打标签用）；
+  // 否则直接用请求里的字段（新增/编辑表单，内容可能还没保存）。
+  let item = null;
+  if (body.id != null) {
+    const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) return fail(400, '无效的收藏 ID');
+    try {
+      item = await env.DB
+        .prepare('SELECT title, url, description, content FROM fav_favorites WHERE id = ?')
+        .bind(id)
+        .first();
+    } catch (err) {
+      console.error('suggest-tags: load favorite failed:', err);
+      return fail(500, '读取收藏失败，请稍后再试');
+    }
+    if (!item) return fail(404, '收藏不存在（可能已被删除）');
+  }
+
+  const title = clip(item ? item.title : body.title, LIMITS.title);
+  const url = clip(item ? item.url : body.url, LIMITS.url);
+  const description = clip(item ? item.description : body.description, LIMITS.description);
+  const content = clip(item ? item.content : body.content, LIMITS.content);
   if (!title && !url && !description) {
     return fail(400, '缺少收藏信息：至少提供标题、链接或描述');
   }
