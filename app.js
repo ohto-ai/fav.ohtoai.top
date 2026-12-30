@@ -22,6 +22,9 @@ function showHiddenFromUrl() {
 
 const ICON_VISIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>';
 const ICON_COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11"/><path d="M5 15V4h11"/></svg>';
+const ICON_GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/></svg>';
+// 排序模式才显示的拖拽把手；非排序模式由 CSS 隐藏
+const DRAG_HANDLE = `<span class="drag-handle" data-drag-handle aria-hidden="true">${ICON_GRIP}</span>`;
 
 const state = {
     items: [],
@@ -32,6 +35,7 @@ const state = {
     showHidden: showHiddenFromUrl(),
     drawerId: null,
     editingId: null, // 非空时模态框处于编辑模式
+    sorting: false, // 拖拽排序模式
 };
 
 // 管理身份只来自 ohtoai SSO 的 HttpOnly Cookie。
@@ -463,6 +467,7 @@ function cardHtml(item) {
 
     return `
         <article class="card${hiddenClass}" data-id="${item.id}" tabindex="0">
+            ${DRAG_HANDLE}
             <div class="card-head">
                 <span class="card-icon">${iconHtml(item.icon, item.title)}</span>
                 <h3 class="card-title">${escapeHtml(item.title)}</h3>
@@ -485,6 +490,7 @@ function rowHtml(item) {
     const hiddenBadge = item.hidden ? '<span class="hidden-badge">已隐藏</span>' : '';
     return `
         <div class="row${hiddenClass}" data-id="${item.id}" tabindex="0">
+            ${DRAG_HANDLE}
             <span class="row-icon">${iconHtml(item.icon, item.title)}</span>
             <div class="row-main">
                 <span class="row-title">${escapeHtml(item.title)}</span>
@@ -525,6 +531,266 @@ function renderItems() {
         .join('');
     grid.innerHTML = state.view === 'grid' ? html : '';
     list.innerHTML = state.view === 'list' ? html : '';
+}
+
+// ---------- 拖拽排序 ----------
+// 点列表上方的「调整顺序」进入排序模式，拖动卡片 / 列表行右上角的把手调整位置，
+// 松手后按 DOM 顺序合并回 state.items，并把整份顺序 POST 到 /api/favorites/reorder。
+// 筛选状态下也能拖动：只重排可见条目，未显示的条目位置保持不变。
+
+const sortDrag = {
+    active: false,
+    pointerId: null,
+    item: null,
+    container: null,
+    startOrder: '',
+    lastX: 0,
+    lastY: 0,
+    scrollSpeed: 0,
+    scrollRaf: 0,
+};
+
+let orderSaveChain = Promise.resolve(); // 串行保存，避免多次拖拽的请求乱序落库
+let orderSaveSeq = 0;
+
+function setSortHint(kind, message) {
+    const hint = $('sortHint');
+    if (!hint) return;
+    hint.className = `sort-hint${kind ? ` ${kind}` : ''}`;
+    $('sortHintText').textContent = message || '';
+}
+
+function setSortUi(active) {
+    state.sorting = active;
+    document.body.classList.toggle('is-sorting', active);
+    const btn = $('sortBtn');
+    if (btn) {
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        btn.setAttribute('aria-label', active ? '完成排序' : '调整顺序');
+        btn.title = active ? '退出排序（顺序已自动保存）' : '拖动调整收藏顺序（需管理登录）';
+        const label = btn.querySelector('span');
+        if (label) label.textContent = active ? '完成' : '调整顺序';
+    }
+    const hint = $('sortHint');
+    if (hint) {
+        hint.hidden = !active;
+        if (active) setSortHint('', '拖动卡片右上角的把手调整顺序；也可聚焦卡片按方向键移动，改动自动保存');
+    }
+}
+
+async function toggleSortMode() {
+    if (state.sorting) {
+        setSortUi(false);
+        toast('已退出排序');
+        return;
+    }
+    if (!state.items.length) {
+        toast('还没有收藏可以排序');
+        return;
+    }
+    const password = await ensurePassword('调整收藏顺序');
+    if (!password) return;
+    setSortUi(true);
+}
+
+function itemOrderOf(container) {
+    return [...container.children]
+        .filter((el) => el.dataset && el.dataset.id)
+        .map((el) => Number(el.dataset.id));
+}
+
+function onDragPointerDown(e) {
+    if (!state.sorting || sortDrag.active || e.button !== 0) return;
+    const handle = e.target.closest('[data-drag-handle]');
+    if (!handle) return;
+    const item = handle.closest('[data-id]');
+    if (!item || !item.parentElement) return;
+
+    e.preventDefault();
+    sortDrag.active = true;
+    sortDrag.pointerId = e.pointerId;
+    sortDrag.item = item;
+    sortDrag.container = item.parentElement;
+    sortDrag.startOrder = itemOrderOf(item.parentElement).join(',');
+    sortDrag.lastX = e.clientX;
+    sortDrag.lastY = e.clientY;
+
+    item.classList.add('is-dragging');
+    document.body.classList.add('is-dragging-entry');
+    try { item.setPointerCapture(e.pointerId); } catch { /* 不支持指针捕获时靠文档监听 */ }
+    document.addEventListener('pointermove', onDragPointerMove);
+    document.addEventListener('pointerup', onDragPointerUp);
+    document.addEventListener('pointercancel', onDragPointerUp);
+}
+
+/** 根据指针位置把被拖条目插到目标条目的前/后（网格同一行按横向中线，其余按纵向中线） */
+function reorderAt(x, y) {
+    const { item, container } = sortDrag;
+    if (!sortDrag.active || !item || !container) return;
+    const under = document.elementFromPoint(x, y);
+    const target = under && under.closest('[data-id]');
+    if (!target || target === item || target.parentElement !== container) return;
+
+    const rect = target.getBoundingClientRect();
+    // 网格：同一行按横向中线判断前后，跨行按纵向中线；列表：始终按纵向中线
+    const sameRow = container.id === 'cardGrid' && y >= rect.top && y <= rect.bottom;
+    const before = sameRow
+        ? x < rect.left + rect.width / 2
+        : y < rect.top + rect.height / 2;
+    if (before) container.insertBefore(item, target);
+    else container.insertBefore(item, target.nextSibling);
+}
+
+function onDragPointerMove(e) {
+    if (!sortDrag.active || e.pointerId !== sortDrag.pointerId) return;
+    e.preventDefault();
+    sortDrag.lastX = e.clientX;
+    sortDrag.lastY = e.clientY;
+    reorderAt(e.clientX, e.clientY);
+    updateAutoScroll(e.clientY);
+}
+
+/** 拖到视口上下边缘时自动滚页，长列表也能一次拖到底 */
+function updateAutoScroll(y) {
+    const margin = 90;
+    if (y < margin) sortDrag.scrollSpeed = -Math.ceil((margin - y) / 4);
+    else if (y > window.innerHeight - margin) {
+        sortDrag.scrollSpeed = Math.ceil((y - (window.innerHeight - margin)) / 4);
+    } else {
+        sortDrag.scrollSpeed = 0;
+    }
+
+    if (sortDrag.scrollSpeed && !sortDrag.scrollRaf) {
+        sortDrag.scrollRaf = requestAnimationFrame(autoScrollStep);
+    } else if (!sortDrag.scrollSpeed && sortDrag.scrollRaf) {
+        cancelAnimationFrame(sortDrag.scrollRaf);
+        sortDrag.scrollRaf = 0;
+    }
+}
+
+function autoScrollStep() {
+    sortDrag.scrollRaf = 0;
+    if (!sortDrag.active || !sortDrag.scrollSpeed) return;
+    window.scrollBy(0, sortDrag.scrollSpeed);
+    reorderAt(sortDrag.lastX, sortDrag.lastY);
+    sortDrag.scrollRaf = requestAnimationFrame(autoScrollStep);
+}
+
+/** 把当前视图（可能被筛选）的 DOM 顺序合并回完整列表，未显示条目的位置保持不变 */
+function syncOrderFromDom(container) {
+    const domIds = itemOrderOf(container);
+    const idSet = new Set(domIds);
+    const orderedVisible = domIds
+        .map((id) => state.items.find((item) => item.id === id))
+        .filter(Boolean);
+
+    let cursor = 0;
+    state.items = state.items.map((item) =>
+        idSet.has(item.id) && cursor < orderedVisible.length
+            ? orderedVisible[cursor++]
+            : item
+    );
+    state.filtered = orderedVisible;
+}
+
+/** 键盘排序：把聚焦的卡片向前 / 后移动一格，并走同一套保存流程 */
+function moveEntryByKeyboard(entry, direction) {
+    const container = entry.parentElement;
+    if (!container) return;
+    if (direction < 0) {
+        const prev = entry.previousElementSibling;
+        if (!prev || !prev.dataset || !prev.dataset.id) return;
+        container.insertBefore(entry, prev);
+    } else {
+        const next = entry.nextElementSibling;
+        if (!next || !next.dataset || !next.dataset.id) return;
+        container.insertBefore(next, entry);
+    }
+    syncOrderFromDom(container);
+    // 移动 DOM 节点后浏览器可能丢失焦点，显式还回去，方便连续按方向键
+    entry.focus({ preventScroll: true });
+    queueOrderSave();
+}
+
+function onDragPointerUp(e) {
+    if (!sortDrag.active) return;
+    if (e.pointerId !== undefined && e.pointerId !== sortDrag.pointerId) return;
+
+    const { item, container, startOrder, pointerId } = sortDrag;
+    sortDrag.active = false;
+    sortDrag.pointerId = null;
+    sortDrag.item = null;
+    sortDrag.container = null;
+    sortDrag.scrollSpeed = 0;
+    if (sortDrag.scrollRaf) {
+        cancelAnimationFrame(sortDrag.scrollRaf);
+        sortDrag.scrollRaf = 0;
+    }
+    document.removeEventListener('pointermove', onDragPointerMove);
+    document.removeEventListener('pointerup', onDragPointerUp);
+    document.removeEventListener('pointercancel', onDragPointerUp);
+    document.body.classList.remove('is-dragging-entry');
+
+    if (item) {
+        item.classList.remove('is-dragging');
+        if (pointerId !== null) {
+            try { item.releasePointerCapture(pointerId); } catch { /* 已经释放 */ }
+        }
+    }
+    if (!container || !item) return;
+
+    const nextOrder = itemOrderOf(container).join(',');
+    if (nextOrder === startOrder) return; // 没有移动就不发请求
+    syncOrderFromDom(container);
+    queueOrderSave();
+}
+
+let orderSaveTimer = null;
+
+function queueOrderSave() {
+    // 连续拖动 / 连按方向键时合并成一次保存，只发送最新的完整顺序
+    clearTimeout(orderSaveTimer);
+    if (state.sorting) setSortHint('fetching', '正在保存顺序…');
+    orderSaveTimer = setTimeout(() => {
+        const ids = state.items.map((item) => item.id);
+        orderSaveChain = orderSaveChain
+            .then(() => sendOrder(ids))
+            .catch(() => { /* sendOrder 自己会提示，链不能断 */ });
+    }, 300);
+}
+
+function postOrder(ids, password) {
+    return fetch(`${API_URL}/reorder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-fav-key': password },
+        body: JSON.stringify({ order: ids })
+    });
+}
+
+async function sendOrder(ids) {
+    const seq = ++orderSaveSeq;
+    if (state.sorting) setSortHint('fetching', '正在保存顺序…');
+
+    try {
+        let response = await postOrder(ids, getPassword());
+        if (response.status === 401 || response.status === 403) {
+            // SSO 会话过期：重新登录后自动重试一次
+            clearPassword();
+            const password = await ensurePassword('保存排序');
+            if (!password) throw new Error('管理登录已失效，顺序未保存');
+            response = await postOrder(ids, password);
+        }
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !body || !body.success) {
+            throw new Error((body && body.error) || `顺序保存失败（${response.status}）`);
+        }
+        if (state.sorting && seq === orderSaveSeq) setSortHint('success', '顺序已保存');
+    } catch (err) {
+        const message = err && err.message ? err.message : '顺序保存失败，请稍后再试';
+        if (state.sorting && seq === orderSaveSeq) setSortHint('error', message);
+        else toast(message);
+    }
 }
 
 // ---------- 详情抽屉 ----------
@@ -1770,6 +2036,12 @@ async function handleFormSubmit(e) {
 
 /** 卡片 / 列表行的点击委托：动作按钮、复制、整卡打开详情 */
 function handleEntryClick(e) {
+    // 排序模式下整卡只用于拖拽，不打开详情、不触发链接跳转
+    if (state.sorting) {
+        const link = e.target.closest('a');
+        if (link) e.preventDefault();
+        return;
+    }
     const actionEl = e.target.closest('[data-action]');
     if (actionEl) {
         e.stopPropagation();
@@ -1790,8 +2062,19 @@ function handleEntryClick(e) {
 }
 
 function handleEntryKeydown(e) {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
     const entry = e.target.closest('[data-id]');
+    if (state.sorting) {
+        // 键盘排序：聚焦卡片后用方向键前后移动，和拖拽共用保存流程
+        if (!entry || e.target !== entry) return;
+        let direction = 0;
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') direction = -1;
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') direction = 1;
+        if (!direction) return;
+        e.preventDefault();
+        moveEntryByKeyboard(entry, direction);
+        return;
+    }
+    if (e.key !== 'Enter' && e.key !== ' ') return;
     if (entry && e.target === entry) {
         e.preventDefault();
         openDrawer(Number(entry.dataset.id));
@@ -1970,6 +2253,11 @@ function bindEvents() {
     $('cardGrid').addEventListener('keydown', handleEntryKeydown);
     $('rowList').addEventListener('keydown', handleEntryKeydown);
 
+    // 拖拽排序：只有把手上的 pointerdown 才开始拖，卡片本身仍可正常点击
+    $('sortBtn').addEventListener('click', toggleSortMode);
+    $('cardGrid').addEventListener('pointerdown', onDragPointerDown);
+    $('rowList').addEventListener('pointerdown', onDragPointerDown);
+
     // 抽屉
     $('drawerBackdrop').addEventListener('click', closeDrawer);
     $('drawer').addEventListener('click', async (e) => {
@@ -2051,6 +2339,8 @@ function bindEvents() {
             closeDrawer();
         } else if (document.body.classList.contains('sidebar-open')) {
             closeSidebar();
+        } else if (state.sorting) {
+            setSortUi(false);
         }
     });
 }

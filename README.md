@@ -16,6 +16,7 @@
 - ✍️ **表单直提交** - 填完即入库，无需跳转 GitHub
 - 🙈 **隐藏开关** - 表单里勾选「隐藏这条收藏」或在详情抽屉一键隐藏/取消隐藏；隐藏条目默认不返回也不显示，页面 URL 加上 `?hidden=1` 才会出现并带「已隐藏」标记
 - ✂️ **编辑 / 删除** - 详情抽屉里直接改；删除有两步确认
+- 🔃 **拖拽排序** - 列表上方「调整顺序」进入排序模式，拖动卡片 / 列表行右上角的把手即可调整展示位置，松手自动保存（需管理登录）；也可聚焦卡片按方向键移动，筛选状态下同样可以拖动
 - 🖼️ **网站图标** - 根目录 `favicon.svg`，同时用作顶栏品牌标识
 - 🤖 **链接自动填充** - 新增时粘贴链接自动抓取标题/描述/图标（仅字段全空时触发，绝不覆盖手填内容）；改链接后用「抓取信息」按钮手动刷新覆盖；图标支持 data URI emoji favicon、apple-touch-icon 择优，并逐个验证有效后才采用
 - 👁️ **图标实时预览** - 图标抓取或手动填写后在图标框左侧立刻预览实际效果：图片加载中显示占位、加载失败给出红色提示（避免保存后才发现裂图），emoji / 文字图标直接显示，留空时显示默认 🎯
@@ -45,8 +46,9 @@ Cloudflare Pages
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
-| GET | `/api/favorites` | 无 | 列表，`created_at` 倒序。可选 `?limit=`（1–1000，默认 500）；默认排除隐藏条目，`?hidden=1` 时一并返回 |
-| POST | `/api/favorites` | ohtoai SSO 管理 Cookie | 新增收藏。JSON body：`{title, url, icon?, description?, tags?, content?, hidden?}` |
+| GET | `/api/favorites` | 无 | 列表，按手动排序 `sort_order` 升序（未调整过时等价于 `created_at` 倒序）。可选 `?limit=`（1–1000，默认 500）；默认排除隐藏条目，`?hidden=1` 时一并返回 |
+| POST | `/api/favorites` | ohtoai SSO 管理 Cookie | 新增收藏，新条目排在最前面。JSON body：`{title, url, icon?, description?, tags?, content?, hidden?}` |
+| POST | `/api/favorites/reorder` | ohtoai SSO 管理 Cookie | 保存手动排序。JSON body：`{order: [id, ...]}`，按数组下标写入 `sort_order`，一次最多 1000 条 |
 | PUT | `/api/favorites/:id` | ohtoai SSO 管理 Cookie | 全量更新，body 同 POST（`hidden` 省略视为 `false`），返回更新后的完整记录 |
 | DELETE | `/api/favorites/:id` | 密码 | 删除单条 |
 | GET | `/api/preview?url=` | 密码 | 抓取目标站点的标题/描述/图标，供表单自动填充。只读 `<head>` 附近字节、自动识别 gbk 等编码、拒绝内网地址、8 秒超时 |
@@ -94,14 +96,13 @@ Cloudflare Pages
 
 ```bash
 npm install                     # 安装 wrangler
-cp .dev.vars.example .dev.vars  # 本地管理密码（默认 dev）
-npm run db:migrate:local           # 建表（本地 D1）
-npm run db:migrate:local        # 增量迁移：hidden 字段（本地 D1）
+cp .dev.vars.example .dev.vars  # 本地 SSO / Secret 配置
+npm run db:migrate:local        # 依次应用 migrations/ 下的全部迁移（本地 D1）
 npm run seed:local              # 可选：导入历史数据
-npm run dev                     # http://localhost:8788
+npm run dev                     # http://127.0.0.1:8792
 ```
 
-打开页面密码填 `dev` 即可提交。
+管理操作（新增 / 编辑 / 拖拽排序等）通过 ohtoai SSO 登录解锁。
 
 ## ☁️ 部署到 Cloudflare
 
@@ -110,8 +111,8 @@ npm run dev                     # http://localhost:8788
 - `wrangler.toml`：Pages 项目名须与 `name` 一致，D1 / Workers AI 绑定自动生效
 - `[ai] binding = "AI"`：Workers AI 绑定，供 `/api/suggest-tags` 使用，按 Neurons 计费（Free 每天 10,000 Neurons 免费，一次标签推荐实测约 1.5–2 Neurons）。项目名不一致时到 Pages 项目 Settings → Bindings 手动添加 Workers AI，变量名 `AI`；没绑定只会让 AI 推荐返回 503，其余功能不受影响。本地 `npm run dev` 调用 AI 也走真实账户、消耗 Neurons（需先 `npx wrangler login`）
 - `FAV_PASSWORD`：Cloudflare Secret，写入接口的密码
-- `migrations/0001_init.sql`：建表 SQL，也可在 D1 控制台直接粘贴执行
-- `migrations/0002_hidden.sql`：隐藏字段迁移，部署新版本前先执行 `npm run db:migrate:remote`
+- `migrations/0001_init.sql`：建表 SQL
+- `migrations/0002_sort_order.sql`：手动排序字段（拖拽排序）；升级已有库时部署新版本前先执行 `npm run db:migrate:remote`
 
 
 ## ohtoai SSO 管理登录
@@ -148,10 +149,13 @@ npm run dev
 ├── app.js                   # 前端逻辑（拉取/渲染/提交/XSS 转义）
 ├── functions/
 │   ├── api/favorites.js     # Pages Functions：GET 列表 + POST 新增
+│   ├── api/favorites/[id].js    # 单条编辑 / 删除
+│   ├── api/favorites/reorder.js # 拖拽排序保存
 │   └── api/suggest-tags.js  # AI 推荐标签（Workers AI）
 ├── migrations/
 │   ├── 0001_init.sql        # 建表 SQL
-│   ├── 0002_hidden.sql      # hidden 字段（隐藏开关）
+│   └── 0002_sort_order.sql  # sort_order 字段（拖拽排序）
+├── seeds/
 │   └── seed.sql             # 历史 data.js 数据（由生成器产出，勿手改）
 ├── scripts/
 │   └── generate-seed.mjs    # data.js → seed.sql 迁移工具

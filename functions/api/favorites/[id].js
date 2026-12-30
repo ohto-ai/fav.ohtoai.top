@@ -56,7 +56,7 @@ export async function onRequestPut(context) {
     return ok(toPublic(updated));
   } catch (err) {
     if (String(err && err.message).includes('no such column: hidden')) {
-      return fail(500, '数据库尚未迁移：请执行 migrations/0002_hidden.sql');
+      return fail(500, '数据库尚未迁移：请执行 npm run db:migrate:remote');
     }
     if (isUniqueUrlError(err)) {
       return fail(409, '该链接已经收藏过了（被另一条记录占用）');

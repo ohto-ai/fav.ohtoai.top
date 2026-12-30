@@ -30,7 +30,7 @@ INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, conten
 访问 [食用手册](https://cook.yunyoujun.cn/) 探索更多美食。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'Mereith 的工具集',
     'https://demo-tools.mereith.com/',
     '🛠️',
@@ -57,7 +57,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
 访问 [Mereith 的工具集](https://demo-tools.mereith.com/) 使用各种工具。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'Linux 工具快速教程',
     'https://linuxtools-rst.readthedocs.io/zh_CN/latest/index.html',
     '🐧',
@@ -94,7 +94,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
 访问 [Linux 工具快速教程](https://linuxtools-rst.readthedocs.io/zh_CN/latest/index.html) 学习更多 Linux 知识。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     '崩坏:星穹铁道 - 流光忆庭',
     'https://light.shenmedouyou.top/',
     '✨',
@@ -104,7 +104,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
 访问 [崩坏:星穹铁道 - 流光忆庭](https://light.shenmedouyou.top/) 模拟光锥。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     '崩坏:星穹铁道 - 短信',
     'https://sr.shenmedouyou.top/',
     '🚂',
@@ -114,7 +114,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
 访问 [崩坏:星穹铁道 - 短信](https://sr.shenmedouyou.top/) 模拟短信。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'cpp-peglib',
     'https://yhirose.github.io/cpp-peglib/',
     '📚',
@@ -175,7 +175,7 @@ int main() {
 访问 [cpp-peglib 文档](https://yhirose.github.io/cpp-peglib/) 了解更多。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     '二丫讲梵学习周刊',
     'https://wiki.eryajf.net/learning-weekly/',
     '📰',
@@ -227,7 +227,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
 访问 [二丫讲梵学习周刊](https://wiki.eryajf.net/learning-weekly/) 获取最新内容。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'Geometrize Web',
     'https://www.samcodes.co.uk/project/geometrize-haxe-web/',
     '🎨',
@@ -275,7 +275,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
 访问 [Geometrize Web](https://www.samcodes.co.uk/project/geometrize-haxe-web/) 体验几何艺术。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'C++ Insights',
     'https://cppinsights.io/',
     '🔍',
@@ -334,7 +334,7 @@ int main() {
 访问 [C++ Insights](https://cppinsights.io/) 深入理解 C++ 代码。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     '疯狂星期四文案生成器',
     'https://kfc.shadiao.pro/',
     '😂',
@@ -345,7 +345,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
 访问 [疯狂星期四文案生成器](https://kfc.shadiao.pro/) 获取随机内容。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'SauceNAO',
     'https://example.com/image.jpg',
     '🔎',
@@ -414,7 +414,7 @@ fetch(`https://saucenao.com/search.php?api_key=${apiKey}&url=${imageUrl}`)
 访问 [SauceNAO](https://saucenao.com/) 开始反向搜索图片。'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'Google 开源项目风格指南',
     'https://zh-google-styleguide.readthedocs.io/',
     'https://zh-google-styleguide.readthedocs.io/favicon.ico',
@@ -433,7 +433,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
 ```'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'ACG盒子',
     'https://www.acgbox.link/',
     'https://www.acgbox.link/favicon.ico',
@@ -442,7 +442,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
     '[acgbox.link](https://www.acgbox.link/)'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     '游戏下载网站',
     'https://gamingbeasts.com',
     'https://gamingbeasts.com/favicon.ico',
@@ -451,7 +451,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
     '[gamingbeasts.com](https://gamingbeasts.com)'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'DeepWiki',
     'https://deepwiki.com/',
     'https://deepwiki.com/favicon.ico',
@@ -460,7 +460,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
     '[deepwiki.com/](https://deepwiki.com/)'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'Fmread 学术工具网站',
     'https://www.fmread.com/',
     'https://www.fmread.com/static/icon.png',
@@ -469,7 +469,7 @@ INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) V
     '地址 [fmread](https://www.fmread.com/)'
 );
 
-INSERT OR IGNORE INTO favorites (title, url, icon, description, tags, content) VALUES (
+INSERT OR IGNORE INTO fav_favorites (title, url, icon, description, tags, content) VALUES (
     'Steam PY匹歪',
     'https://steampy.com/',
     'https://steampy.com/img/logo.63413a4f.png',

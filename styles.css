@@ -612,6 +612,69 @@ a:hover {
     letter-spacing: 0.04em;
 }
 
+.toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.sort-btn {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    gap: 5px;
+}
+
+.sort-btn svg {
+    width: 13px;
+    height: 13px;
+}
+
+.sort-btn.active,
+.sort-btn.active:hover {
+    background: var(--text-1);
+    border-color: var(--text-1);
+    color: var(--surface);
+}
+
+/* 排序模式的状态提示 */
+.sort-hint {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: -2px 0 14px;
+    padding: 7px 10px;
+    border: 1px dashed var(--border-strong);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 12px;
+}
+
+.sort-hint svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: square;
+    flex-shrink: 0;
+}
+
+.sort-hint.fetching {
+    color: var(--text-3);
+}
+
+.sort-hint.success {
+    border-color: var(--success);
+    color: var(--success);
+}
+
+.sort-hint.error {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
 .view-toggle {
     display: flex;
     border: 1px solid var(--border-strong);
@@ -689,6 +752,7 @@ a:hover {
 }
 
 .card {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -862,6 +926,7 @@ a:hover {
 }
 
 .row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -980,6 +1045,112 @@ a:hover {
     .row-actions {
         opacity: 1;
     }
+}
+
+/* ---------- 拖拽排序 ---------- */
+.drag-handle {
+    display: none;
+    position: absolute;
+    z-index: 2;
+    width: 28px;
+    height: 28px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-3);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.drag-handle svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: square;
+    pointer-events: none;
+}
+
+.drag-handle:hover {
+    border-color: var(--border-strong);
+    color: var(--text-1);
+}
+
+.drag-handle:active {
+    cursor: grabbing;
+}
+
+.card .drag-handle {
+    top: 10px;
+    right: 10px;
+}
+
+.row .drag-handle {
+    top: 50%;
+    right: 10px;
+    transform: translateY(-50%);
+}
+
+body.is-sorting .drag-handle {
+    display: inline-flex;
+}
+
+body.is-sorting .card,
+body.is-sorting .row {
+    cursor: default;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+body.is-sorting .card-head {
+    padding-right: 30px;
+}
+
+body.is-sorting .row {
+    padding-right: 46px;
+}
+
+body.is-sorting .card-actions,
+body.is-sorting .row-actions {
+    display: none;
+}
+
+body.is-sorting .card:hover,
+body.is-sorting .card.is-hidden:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: var(--border-strong);
+}
+
+body.is-sorting .card:hover .card-title,
+body.is-sorting .row:hover .row-title {
+    color: var(--text-1);
+}
+
+body.is-sorting .row:hover {
+    box-shadow: none;
+}
+
+/* 被拖动的条目：半透明 + 虚线框，并让 pointer-events 穿透给下面的卡片 */
+.card.is-dragging,
+.row.is-dragging,
+.card.is-dragging:hover,
+.row.is-dragging:hover {
+    opacity: 0.55;
+    pointer-events: none !important;
+    outline: 2px dashed var(--accent);
+    outline-offset: -2px;
+    transform: none;
+    box-shadow: none;
+}
+
+body.is-dragging-entry,
+body.is-dragging-entry .drag-handle {
+    cursor: grabbing;
 }
 
 /* ---------- 详情抽屉 ---------- */
@@ -2165,6 +2336,14 @@ body.toast-open .toast {
     }
 
     #batchTagsBtn span {
+        display: none;
+    }
+
+    #sortBtn {
+        padding: 0 8px;
+    }
+
+    #sortBtn span {
         display: none;
     }
 

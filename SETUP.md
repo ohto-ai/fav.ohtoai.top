@@ -23,14 +23,13 @@ npx wrangler d1 create fav
 ## 2. 建表 + 导入历史数据
 
 ```bash
-npm run db:migrate:remote     # 执行 migrations/0001_init.sql，创建 favorites 表
-npm run db:migrate:remote  # 执行 migrations/0002_hidden.sql，增加 hidden 字段
-npm run seed:remote        # 可选：把旧 data.js 里的 17 条收藏导进去（seeds/seed.sql）
+npm run db:migrate:remote     # 依次应用 migrations/ 下的全部迁移（建表 + hidden + sort_order）
+npm run seed:remote           # 可选：把旧 data.js 里的 17 条收藏导进去（seeds/seed.sql）
 ```
 
-`db:init` 和 `seed` 都可重复执行，不会插重（建表 `IF NOT EXISTS`，种子数据 `INSERT OR IGNORE` + url 唯一索引）；`db:migrate:remote` 只需执行一次（已存在的库升级时也要跑这一步，否则隐藏开关写入会提示数据库尚未迁移）。
+`db:migrate:remote` 按文件名顺序执行 `migrations/` 里尚未应用的迁移，可重复运行；`seed` 靠 `INSERT OR IGNORE` + url 唯一索引防重复。已有数据的库升级时也要跑一次迁移，否则拖拽排序会提示数据库尚未迁移。
 
-> 不想用命令行也可以：Cloudflare Dashboard → Storage & Databases → D1 → `fav` → Console，把 `migrations/0001_init.sql` 的内容整段粘贴执行；`seed.sql` 同理。
+> 不想用命令行也可以：Cloudflare Dashboard → Storage & Databases → D1 → `ohtoai-apps-db` → Console，把 `migrations/` 下的 SQL 按文件名顺序逐个执行；`seeds/seed.sql` 同理。
 
 ## 3. 创建 Pages 项目
 

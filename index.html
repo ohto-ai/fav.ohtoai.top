@@ -11,7 +11,7 @@
     <!-- 改了 styles.css / app.js 之后，把下面的 v= 版本号 +1：
          浏览器和边缘缓存按完整 URL（含查询串）缓存，版本一变就会拉新文件，
          部署后普通刷新即生效，不需要用户强刷 -->
-    <link rel="stylesheet" href="styles.css?v=20261227-3">
+    <link rel="stylesheet" href="styles.css?v=20261230-1">
 </head>
 <body>
     <!-- 顶栏 -->
@@ -69,16 +69,26 @@
         <main class="main">
             <div class="toolbar">
                 <div class="result-info" id="resultInfo">正在加载…</div>
-                <div class="view-toggle" role="group" aria-label="视图切换">
-                    <button class="icon-btn view-btn" id="viewGridBtn" data-view="grid" aria-label="卡片视图" title="卡片视图">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>
+                <div class="toolbar-actions">
+                    <button class="btn btn-secondary sort-btn" id="sortBtn" aria-label="调整顺序" aria-pressed="false" title="拖动调整收藏顺序（需管理登录）">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/></svg>
+                        <span>调整顺序</span>
                     </button>
-                    <button class="icon-btn view-btn" id="viewListBtn" data-view="list" aria-label="列表视图" title="列表视图">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
-                    </button>
+                    <div class="view-toggle" role="group" aria-label="视图切换">
+                        <button class="icon-btn view-btn" id="viewGridBtn" data-view="grid" aria-label="卡片视图" title="卡片视图">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>
+                        </button>
+                        <button class="icon-btn view-btn" id="viewListBtn" data-view="list" aria-label="列表视图" title="列表视图">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+                        </button>
+                    </div>
                 </div>
             </div>
             <div class="active-filters" id="activeFilters"></div>
+            <div class="sort-hint" id="sortHint" role="status" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/></svg>
+                <span id="sortHintText">拖动卡片右上角的把手调整顺序；也可聚焦卡片按方向键移动，改动自动保存</span>
+            </div>
 
             <section class="content">
                 <div class="state-block" id="errorState" hidden>
@@ -325,6 +335,6 @@
 
     <div class="toast" id="toast" role="status" hidden></div>
 
-    <script src="app.js?v=20261227-4" data-cfasync="false"></script>
+    <script src="app.js?v=20261230-1" data-cfasync="false"></script>
 </body>
 </html>
